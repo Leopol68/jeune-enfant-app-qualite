@@ -347,25 +347,59 @@ function openPhoto(p, list, rerender) {
   document.body.append(overlay);
 }
 
+// Note sur l'échelle de la grille (max = plus haut niveau, aujourd'hui 4).
+export const scaleMax = (audit) => Math.max(...audit.grille.echelle.map((e) => e.valeur));
+export const fmtNote = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','));
+// Classe de couleur : arrondi au niveau le plus proche (1-2 orange, 3-4 vert).
+export const levelClass = (n) => (n == null ? 'c-none' : `c-${Math.min(4, Math.max(1, Math.round(n)))}`);
+
+export function globalStats(audit) {
+  const notes = Object.values(audit.reponses).map((r) => r.niveau).filter((n) => typeof n === 'number');
+  return { moyenne: notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null, notes: notes.length };
+}
+
+function scorePill(n, max, big = false) {
+  return h('span', { class: `score ${levelClass(n)}${big ? ' big' : ''}` },
+    h('b', { text: fmtNote(n) }), h('span', { class: 'max', text: ` /${max}` }));
+}
+
 function renderSynthese(audit) {
   const p = progress(audit);
-  const rows = audit.grille.axes.map((axe) => {
+  const max = scaleMax(audit);
+  const g = globalStats(audit);
+  const scale = audit.grille.echelle;
+
+  const legend = h('div', { class: 'color-legend' }, scale.map((e) =>
+    h('span', {}, h('i', { class: `dot c-${e.valeur}` }), `${e.valeur} ${e.libelle}`)));
+
+  const head = h('div', { class: 'card synth-head' },
+    h('div', {}, h('div', { class: 'muted', text: 'Note globale' }), scorePill(g.moyenne, max, true)),
+    h('div', { class: 'synth-meta' },
+      h('p', { text: `${p.done} critères renseignés sur ${p.total}.` }),
+      h('div', { class: 'bar' }, h('div', { style: `width:${(100 * p.done) / p.total}%` })),
+      legend));
+
+  const axes = audit.grille.axes.map((axe) => {
     const s = axeStats(audit, axe);
-    return h('tr', {},
-      h('td', { text: `${axe.numero}. ${axe.titre}` }),
-      h('td', { class: 'num', text: s.moyenne == null ? '–' : s.moyenne.toFixed(1).replace('.', ',') }),
-      h('td', { class: 'num', text: `${s.notes + s.ne}/${s.total}` }),
-      h('td', { class: 'num', text: String(s.ne) }));
+    const chips = axe.criteres.map((c) => {
+      const n = audit.reponses[c.id]?.niveau;
+      const cls = n === 'NE' ? 'c-ne' : typeof n === 'number' ? `c-${n}` : 'c-none';
+      return h('a', { class: `crit-chip ${cls}`, href: `#/audit/${audit.id}/${axe.id}`, title: c.libelle },
+        h('span', { class: 'chip-note', text: n == null ? '·' : String(n) }),
+        h('span', { class: 'chip-label', text: `${c.id} ${c.libelle}` }));
+    });
+    return h('div', { class: `card axe-synth ${levelClass(s.moyenne)}` },
+      h('div', { class: 'axe-synth-head' },
+        h('h3', { text: `${axe.numero}. ${axe.titre}` }),
+        scorePill(s.moyenne, max)),
+      h('div', { class: 'gauge' }, h('div', { class: levelClass(s.moyenne), style: `width:${s.moyenne == null ? 0 : (100 * s.moyenne) / max}%` })),
+      h('p', { class: 'muted small', text: `${s.notes + s.ne}/${s.total} renseignés${s.ne ? ` · ${s.ne} non observé${s.ne > 1 ? 's' : ''}` : ''}` }),
+      h('div', { class: 'chips' }, chips));
   });
-  const manquants = audit.grille.axes.flatMap((a) => a.criteres.filter((c) => audit.reponses[c.id]?.niveau == null).map((c) => ({ a, c })));
+
   return h('div', {},
     h('h2', { class: 'section', text: 'Synthèse' }),
-    h('div', { class: 'card' },
-      h('p', { text: `${p.done} critères renseignés sur ${p.total}.` }),
-      h('table', { class: 'synth' },
-        h('thead', {}, h('tr', {}, h('th', { text: 'Axe' }), h('th', { text: 'Moyenne' }), h('th', { text: 'Renseignés' }), h('th', { text: 'NE' }))),
-        h('tbody', {}, rows))),
-    manquants.length ? h('div', { class: 'card' }, h('h3', { text: 'Critères restant à noter' }),
-      h('ul', {}, manquants.map(({ a, c }) => h('li', {}, h('a', { href: `#/audit/${audit.id}/${a.id}`, text: `${c.id} ${c.libelle}` }))))) : null,
+    head,
+    h('div', { class: 'axes-grid' }, axes),
     h('p', { class: 'muted', text: 'La génération du rapport PDF arrive à la prochaine étape.' }));
 }

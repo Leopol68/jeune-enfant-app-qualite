@@ -49,8 +49,12 @@ ok(await page.inputValue('#A1\\.1 textarea') === 'Accueil personnalisé observé
 ok(await page.locator('#A1\\.1 .thumb').count() === 2, 'photos persistées');
 const leg = await page.evaluate(async () => { const { db } = await import('./js/db.js'); const a = (await db.listAudits())[0]; return (await db.photosOf(a.id)).map(p => p.legende); });
 ok(leg.includes('Coin calme'), 'légende persistée');
-await page.click('a.tab:has-text("Synthèse")'); await page.waitForSelector('table.synth');
-ok((await page.textContent('table.synth tbody tr')).includes('3,0'), 'moyenne axe 1 = 3,0 (NE exclu)');
+for (const [ax, sel] of [['2. Environnement', ['#A2\\.1 .lvl-1', '#A2\\.2 .lvl-2', '#A2\\.3 .lvl-2']], ['6. Sécurité', ['#A6\\.1 .lvl-4', '#A6\\.2 .lvl-3']]]) {
+  await page.click(`a.tab:has-text("${ax}")`); for (const x of sel) await page.click(x);
+}
+await page.click('a.tab:has-text("Synthèse")'); await page.waitForSelector('.axe-synth');
+ok((await page.textContent('.axe-synth >> nth=0')).includes('3,0 /4'), 'moyenne axe 1 = 3,0 /4 (NE exclu)');
+ok(await page.locator('.axe-synth.c-2').count() === 1 && await page.locator('.axe-synth.c-4').count() === 1, 'couleurs par axe');
 await page.screenshot({ path: join(OUT, 's4-synthese.png'), fullPage: true });
 // export
 await page.click('#btn-back'); await page.waitForSelector('.audit-row');

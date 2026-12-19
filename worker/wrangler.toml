@@ -1,0 +1,12 @@
+name = "audit-eaje-ia"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Seule origine autorisée à appeler le service (l'application publiée).
+ALLOWED_ORIGIN = "https://leopol68.github.io"
+
+# Secrets à définir avec `npx wrangler secret put NOM` (jamais dans ce fichier) :
+#   ANTHROPIC_API_KEY : clé API Anthropic
+#   ACCESS_CODE       : code d'accès saisi par la consultante dans l'application

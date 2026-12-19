@@ -377,7 +377,9 @@ function renderSynthese(audit) {
 // ---------- Paramètres du rapport (logo, consultante) ----------
 async function settingsCard() {
   const st = await loadSettings();
-  const save = debounce((k, v) => db.setSetting(k, v).then(() => toast('Paramètre enregistré')), 600);
+  // Un délai par paramètre : sinon, deux champs modifiés coup sur coup n'enregistrent que le dernier.
+  const savers = {};
+  const save = (k, v) => (savers[k] ||= debounce((val) => db.setSetting(k, val).then(() => toast('Paramètre enregistré')), 600))(v);
   const logoBox = h('div', { class: 'logo-box' });
   const paintLogo = (dataURL) => logoBox.replaceChildren(dataURL
     ? h('img', { src: dataURL, alt: 'Logo' })
@@ -392,10 +394,12 @@ async function settingsCard() {
     toast('Logo enregistré');
   } });
   return h('details', { class: 'card settings' },
-    h('summary', {}, h('strong', { text: 'Paramètres du rapport' }), h('span', { class: 'muted small', text: ' · logo, nom de la consultante' })),
+    h('summary', {}, h('strong', { text: 'Paramètres du rapport' }), h('span', { class: 'muted small', text: ' · logo, consultante, service IA' })),
     h('div', { class: 'form-grid' },
       h('label', {}, 'Nom de la consultante', h('input', { type: 'text', value: st.consultante, placeholder: 'Prénom Nom', oninput: (e) => save('consultante', e.target.value) })),
       h('label', {}, 'Structure / activité (facultatif)', h('input', { type: 'text', value: st.structure, placeholder: 'Ex. : Conseil qualité petite enfance', oninput: (e) => save('structure', e.target.value) })),
+      h('label', {}, 'Adresse du service IA', h('input', { type: 'url', value: st.iaUrl, placeholder: 'https://audit-eaje-ia.xxx.workers.dev', oninput: (e) => save('iaUrl', e.target.value.trim()) })),
+      h('label', {}, "Code d'accès au service IA", h('input', { type: 'password', value: st.iaCode, autocomplete: 'off', oninput: (e) => save('iaCode', e.target.value.trim()) })),
       h('div', {}, h('div', { class: 'muted small', text: 'Logo (PNG ou JPEG, affiché en couverture du rapport)' }),
         h('div', { class: 'row' }, logoBox,
           h('button', { type: 'button', text: 'Choisir un logo', onclick: () => logoInput.click() }),
@@ -416,7 +420,8 @@ async function resizeLogo(file) {
 function renderRapport(audit, markDirty, saveSoon) {
   audit.rapport ||= { synthese: '', recommandations: '' };
   const p = progress(audit);
-  const area = (key, label, placeholder, rows) => h('label', {}, label, h('textarea', {
+  const areas = {};
+  const area = (key, label, placeholder, rows) => h('label', {}, label, areas[key] = h('textarea', {
     rows, placeholder, value: audit.rapport[key] || '',
     oninput: (e) => { audit.rapport[key] = e.target.value; markDirty(); },
   }));
@@ -434,14 +439,67 @@ function renderRapport(audit, markDirty, saveSoon) {
       btn.disabled = false; btn.textContent = 'Générer le rapport PDF';
     }
   } });
+  const iaStatus = h('p', { class: 'muted small ia-status' });
+  const iaBtn = h('button', { type: 'button', class: 'ia-btn', text: '✦ Rédiger avec l’IA', onclick: async () => {
+    const st = await loadSettings();
+    if (!st.iaUrl || !st.iaCode) { alert('Renseignez l’adresse et le code du service IA dans « Paramètres du rapport », sur l’accueil.'); return; }
+    if (!navigator.onLine) { alert('La rédaction par l’IA demande une connexion Internet.'); return; }
+    if ((audit.rapport.synthese || audit.rapport.recommandations) && !confirm('Remplacer la synthèse et les recommandations actuelles par une proposition de l’IA ?')) return;
+    iaBtn.disabled = true; iaBtn.textContent = 'Rédaction en cours… (jusqu’à 1 minute)';
+    iaStatus.textContent = '';
+    try {
+      const out = await requestAiDraft(audit, st);
+      audit.rapport.synthese = out.synthese; audit.rapport.recommandations = out.recommandations;
+      areas.synthese.value = out.synthese; areas.recommandations.value = out.recommandations;
+      markDirty(); saveSoon.flush();
+      iaStatus.textContent = 'Proposition de l’IA insérée. Relisez et corrigez avant de générer le rapport.';
+    } catch (err) {
+      iaStatus.textContent = 'Échec : ' + err.message;
+    } finally {
+      iaBtn.disabled = false; iaBtn.textContent = '✦ Rédiger avec l’IA';
+    }
+  } });
   return h('div', {},
     h('h2', { class: 'section', text: 'Rapport PDF' }),
     p.done < p.total ? h('p', { class: 'card warn', text: `Attention : ${p.total - p.done} critère(s) ne sont pas encore notés. Ils apparaîtront « non renseignés » dans le rapport.` }) : null,
     h('div', { class: 'card form-grid' },
       h('p', { class: 'muted small', text: 'Ces deux textes apparaissent dans le rapport, après les résultats. Laissez-les vides pour un rapport sans synthèse rédigée.' }),
-      area('synthese', 'Synthèse générale', 'Impression d’ensemble, éléments marquants de la visite…', 6),
-      area('recommandations', 'Recommandations et plan d’actions', 'Actions prioritaires, échéances, accompagnement proposé…', 6)),
+      h('div', { class: 'row ia-row' }, iaBtn, h('span', { class: 'muted small', text: 'En ligne uniquement. Envoie les notes et commentaires (sans nom de crèche, adresse ni photos).' })),
+      iaStatus,
+      area('synthese', 'Synthèse générale', 'Impression d’ensemble, éléments marquants de la visite…', 8),
+      area('recommandations', 'Recommandations et plan d’actions', 'Actions prioritaires, échéances, accompagnement proposé…', 8)),
     h('div', { class: 'card' },
       h('p', { class: 'muted small', text: 'Le rapport contient : couverture (avec logo), présentation de l’établissement, notes par axe, points forts et marges de progression, synthèse, puis le détail de chaque critère avec commentaires et photos. Il est généré sur l’iPad, sans connexion.' }),
       btn));
+}
+
+// Envoie au service IA les notes et commentaires seulement : ni fiche établissement, ni photos.
+async function requestAiDraft(audit, st) {
+  const payload = {
+    axes: audit.grille.axes.map((a) => ({
+      numero: a.numero, titre: a.titre,
+      criteres: a.criteres.map((c) => ({
+        id: c.id, libelle: c.libelle, indicateurs: c.indicateurs,
+        niveau: audit.reponses[c.id]?.niveau ?? null,
+        commentaire: audit.reponses[c.id]?.commentaire || '',
+      })),
+    })),
+  };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 150000);
+  let res;
+  try {
+    res = await fetch(st.iaUrl.replace(/\/+$/, '') + '/synthese', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Access-Code': st.iaCode },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'délai dépassé' : 'service IA injoignable');
+  } finally {
+    clearTimeout(timer);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `erreur ${res.status}`);
+  return data;
 }

@@ -7,6 +7,7 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 - `web/` : l'application, sans étape de build (HTML, CSS, JavaScript natif).
 - `grille/` : la grille d'audit (trame CNAF, 6 axes, 19 critères) en JSON et en version lisible. La copie utilisée par l'application est `web/data/grille-cnaf-v1.json`.
 - `tests/e2e.mjs` : test de bout en bout au format iPad (Playwright).
+- `worker/` : petit serveur (Cloudflare Worker) qui rédige la synthèse avec l'IA. Mise en service : `worker/README.md`.
 
 ## Fonctionnement
 

@@ -93,6 +93,29 @@ const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 
 await pdf.saveAs(join(OUT, 'rapport.pdf'));
 ok((await import('node:fs')).statSync(join(OUT, 'rapport.pdf')).size > 20000, 'rapport PDF généré hors ligne');
 await ctx.setOffline(false);
+// rédaction IA (service simulé par un petit serveur local avec CORS)
+let iaBody;
+const http = await import('node:http');
+const iaServer = http.createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Access-Code');
+  if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
+  let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+    iaBody = { code: req.headers['x-access-code'], ...JSON.parse(b) };
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ synthese: 'Synthèse proposée par IA.', recommandations: '1. Action test (A2.1)' }));
+  });
+}).listen(8099);
+await page.goto(B); await page.waitForSelector('.settings'); await page.click('.settings summary');
+await page.fill('.settings input[type=url]', 'http://localhost:8099'); await page.fill('.settings input[type=password]', 'code-test'); await page.waitForTimeout(800);
+await page.click('.audit-link:has-text("Petits Pas")'); await page.click('a.tab:has-text("Rapport PDF")');
+await page.click('button.ia-btn');
+await page.waitForFunction(() => document.querySelector('label textarea')?.value === 'Synthèse proposée par IA.');
+ok(true, 'texte IA inséré');
+ok(iaBody && !JSON.stringify(iaBody).includes('Petits Pas') && !JSON.stringify(iaBody).includes('Lilas') && iaBody.axes.length === 6 && iaBody.code === 'code-test', 'aucune donnée d\'identification envoyée');
+await page.screenshot({ path: join(OUT, 's7-rapport.png') });
+iaServer.close();
+
 // portrait
 await page.setViewportSize({ width: 820, height: 1180 });
 await page.goto(B); await page.waitForSelector('.audit-row');

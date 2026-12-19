@@ -45,6 +45,8 @@ export async function loadSettings() {
     consultante: (await db.getSetting('consultante')) || '',
     structure: (await db.getSetting('structure')) || '',
     logo: (await db.getSetting('logo')) || null, // dataURL PNG/JPEG
+    iaUrl: (await db.getSetting('iaUrl')) || '',
+    iaCode: (await db.getSetting('iaCode')) || '',
   };
 }
 

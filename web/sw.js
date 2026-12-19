@@ -1,6 +1,6 @@
 // Service worker : met l'application en cache pour fonctionner sans réseau.
 // Incrémenter CACHE à chaque déploiement pour forcer la mise à jour.
-const CACHE = 'audit-eaje-v3';
+const CACHE = 'audit-eaje-v4';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/stats.js', 'js/report.js',

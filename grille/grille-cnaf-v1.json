@@ -1,0 +1,72 @@
+{
+  "id": "cnaf-eaje",
+  "version": "1.0.0",
+  "titre": "Projet d'évaluation de la qualité d'accueil EAJE",
+  "source": "Trame indicative Caf de Meurthe-et-Moselle, édition décembre 2025 (document non opposable)",
+  "fiche_etablissement": [
+    { "id": "gestionnaire", "libelle": "Gestionnaire", "type": "texte" },
+    { "id": "nom_eaje", "libelle": "Nom de l'EAJE", "type": "texte" },
+    { "id": "adresse", "libelle": "Adresse", "type": "texte_long" },
+    { "id": "places_agreees", "libelle": "Nombre de places agréées (PMI)", "type": "entier" },
+    { "id": "nb_salaries", "libelle": "Nombre de salarié·e·s", "type": "entier" }
+  ],
+  "echelle": [
+    { "valeur": 1, "libelle": "Non mis en œuvre / à créer" },
+    { "valeur": 2, "libelle": "En cours / partiellement appliqué" },
+    { "valeur": 3, "libelle": "Satisfaisant / conforme" },
+    { "valeur": 4, "libelle": "Très satisfaisant / intégré et maîtrisé" }
+  ],
+  "option_non_evalue": { "actif": true, "libelle": "Non observé / non évalué", "exclu_des_moyennes": true },
+  "saisie_par_critere": ["niveau", "commentaire", "photos"],
+  "axes": [
+    {
+      "id": "A1", "numero": 1, "titre": "Accueil et bien-être de l'enfant",
+      "criteres": [
+        { "id": "A1.1", "libelle": "L'accueil individuel est chaleureux et sécurisant", "indicateurs": "L'adulte se rend disponible, appelle l'enfant par son prénom" },
+        { "id": "A1.2", "libelle": "Respect du rythme de chaque enfant", "indicateurs": "Sommeil, repas, changes adaptés" },
+        { "id": "A1.3", "libelle": "Interactions adulte/enfant bienveillantes", "indicateurs": "Ton de voix, attitude, écoute" },
+        { "id": "A1.4", "libelle": "L'enfant est acteur de ses jeux", "indicateurs": "Libre choix des activités" }
+      ]
+    },
+    {
+      "id": "A2", "numero": 2, "titre": "Environnement et aménagement des espaces",
+      "criteres": [
+        { "id": "A2.1", "libelle": "Les espaces sont adaptés à l'âge et aux besoins des enfants", "indicateurs": "Zones motricité, calme, jeux symboliques, etc." },
+        { "id": "A2.2", "libelle": "Le matériel est propre, sécurisé et en bon état", "indicateurs": "Vérifications régulières, renouvellement" },
+        { "id": "A2.3", "libelle": "L'espace favorise l'autonomie et la sécurité affective", "indicateurs": "Circulation fluide, repères visuels, coin refuge" }
+      ]
+    },
+    {
+      "id": "A3", "numero": 3, "titre": "Partenariat avec les familles",
+      "criteres": [
+        { "id": "A3.1", "libelle": "Les parents sont accueillis avec respect et écoute", "indicateurs": "Échanges quotidiens, attitude bienveillante" },
+        { "id": "A3.2", "libelle": "L'équipe informe les familles sur le projet et la vie de la structure", "indicateurs": "Affichage, réunions, supports numériques" },
+        { "id": "A3.3", "libelle": "Les parents sont associés aux projets ou temps de vie de l'établissement", "indicateurs": "Ateliers, fêtes, commissions parents" }
+      ]
+    },
+    {
+      "id": "A4", "numero": 4, "titre": "Travail d'équipe et dynamique professionnelle",
+      "criteres": [
+        { "id": "A4.1", "libelle": "L'équipe partage des valeurs et un projet commun", "indicateurs": "Références éducatives claires, projet connu de tous" },
+        { "id": "A4.2", "libelle": "La communication interne est fluide", "indicateurs": "Réunions régulières, transmission d'informations" },
+        { "id": "A4.3", "libelle": "Les professionnels sont soutenus et formés", "indicateurs": "Accès à la formation continue, analyse de pratiques" }
+      ]
+    },
+    {
+      "id": "A5", "numero": 5, "titre": "Projet éducatif et amélioration continue",
+      "criteres": [
+        { "id": "A5.1", "libelle": "Le projet éducatif est formalisé, vivant et partagé", "indicateurs": "Référence au cadre national, révisions périodiques" },
+        { "id": "A5.2", "libelle": "L'équipe évalue régulièrement ses pratiques", "indicateurs": "Auto-évaluations, retours d'expérience" },
+        { "id": "A5.3", "libelle": "Des actions d'amélioration sont planifiées et suivies", "indicateurs": "Plan d'action, suivi des indicateurs" }
+      ]
+    },
+    {
+      "id": "A6", "numero": 6, "titre": "Sécurité, santé et bientraitance",
+      "criteres": [
+        { "id": "A6.1", "libelle": "Les protocoles de santé et d'hygiène sont respectés", "indicateurs": "Hygiène des mains, entretien des locaux, soins" },
+        { "id": "A6.2", "libelle": "Les mesures de prévention de la maltraitance sont connues", "indicateurs": "Référent bientraitance, procédures d'alerte" },
+        { "id": "A6.3", "libelle": "Les enfants sont accompagnés avec respect de leur intimité", "indicateurs": "Changes, repas, sommeil dans le respect de l'enfant" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+// Test de bout en bout au format iPad. Usage : npx http-server web -p 8080 -c-1 & node tests/e2e.mjs
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+const DIR = dirname(fileURLToPath(import.meta.url));
+const OUT = join(DIR, 'out'); mkdirSync(OUT, { recursive: true });
+const PHOTO = join(DIR, 'photo-test.jpg');
+const B = process.env.APP_URL || 'http://localhost:8080/';
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, hasTouch: true, acceptDownloads: true });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('dialog', d => d.accept());
+const ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) process.exitCode = 1; };
+
+await page.goto(B); await page.waitForSelector('#new-name');
+await page.screenshot({ path: join(OUT, 's1-home-vide.png') });
+await page.fill('#new-name', 'Crèche Les Petits Pas'); await page.click('button[type=submit]');
+await page.waitForURL(/#\/audit\/.*\/fiche/);
+await page.fill('label:has-text("Gestionnaire") input', 'Ville de Nancy');
+await page.fill('label:has-text("Adresse") textarea', '12 rue des Lilas\n54000 Nancy');
+await page.fill('label:has-text("places") input', '40');
+await page.waitForTimeout(600);
+await page.screenshot({ path: join(OUT, 's2-fiche.png') });
+await page.click('a.tab:has-text("1. Accueil")');
+await page.waitForSelector('#A1\\.1');
+await page.click('#A1\\.1 .lvl-3'); await page.click('#A1\\.2 .lvl-4'); await page.click('#A1\\.3 .lvl-2'); await page.click('#A1\\.4 .lvl-NE');
+await page.fill('#A1\\.1 textarea', 'Accueil personnalisé observé à 8h.');
+await page.setInputFiles('#A1\\.1 input[type=file]', [PHOTO, PHOTO]);
+await page.waitForFunction(() => document.querySelectorAll('#A1\\.1 .thumb').length === 2);
+await page.waitForTimeout(600);
+ok(await page.textContent('a.tab.active .badge') === '4/4', 'badge axe 1 = 4/4');
+await page.screenshot({ path: join(OUT, 's3-axe1-paysage.png'), fullPage: true });
+// taille de la photo compressée
+const sz = await page.evaluate(async () => { const { db } = await import('./js/db.js'); const a = (await db.listAudits())[0]; const p = await db.photosOf(a.id); return p.map(x => [x.blob.size, x.width, x.height]); });
+console.log('photos', JSON.stringify(sz)); ok(sz[0][1] === 1600 && sz[0][0] < 600000, 'photo compressée 1600px');
+// toggle off & on
+await page.click("#A1\\.2 .lvl-4"); await page.waitForTimeout(300); ok(await page.textContent('a.tab.active .badge') === '3/4', 'second appui efface la note');
+await page.click('#A1\\.2 .lvl-4');
+// viewer + légende
+await page.click('#A1\\.1 .thumb >> nth=0'); await page.fill('.viewer input', 'Coin calme'); await page.click('.viewer button.primary'); await page.waitForTimeout(200);
+// rechargement : persistance
+await page.reload(); await page.waitForSelector('#A1\\.1');
+ok(await page.locator('#A1\\.3 .lvl-2.on').count() === 1, 'note persistée après rechargement');
+ok(await page.inputValue('#A1\\.1 textarea') === 'Accueil personnalisé observé à 8h.', 'commentaire persisté');
+ok(await page.locator('#A1\\.1 .thumb').count() === 2, 'photos persistées');
+const leg = await page.evaluate(async () => { const { db } = await import('./js/db.js'); const a = (await db.listAudits())[0]; return (await db.photosOf(a.id)).map(p => p.legende); });
+ok(leg.includes('Coin calme'), 'légende persistée');
+await page.click('a.tab:has-text("Synthèse")'); await page.waitForSelector('table.synth');
+ok((await page.textContent('table.synth tbody tr')).includes('3,0'), 'moyenne axe 1 = 3,0 (NE exclu)');
+await page.screenshot({ path: join(OUT, 's4-synthese.png'), fullPage: true });
+// export
+await page.click('#btn-back'); await page.waitForSelector('.audit-row');
+await page.screenshot({ path: join(OUT, 's5-liste.png') });
+const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.audit-row button:has-text("Exporter")')]);
+await dl.saveAs(join(OUT, 'export.json')); console.log('export', dl.suggestedFilename());
+// suppression puis import
+await page.click('.audit-row button:has-text("Supprimer")'); await page.waitForSelector('text=Aucun audit');
+ok(true, 'suppression');
+await page.setInputFiles('input[type=file][accept*=json]', join(OUT, 'export.json'));
+await page.waitForSelector('.audit-row');
+const n = await page.evaluate(async () => { const { db } = await import('./js/db.js'); const a = (await db.listAudits())[0]; return [(await db.photosOf(a.id)).length, Object.keys(a.reponses).length]; });
+ok(n[0] === 2 && n[1] >= 4, 'import restaure audit + photos ' + n);
+// hors ligne
+await page.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready);
+await page.reload(); await page.waitForTimeout(500);
+await ctx.setOffline(true);
+await page.reload(); await page.waitForSelector('.audit-row');
+ok((await page.textContent('#net')) === 'Hors ligne', 'app chargée hors ligne');
+await page.click('.audit-link'); await page.click('a.tab:has-text("2. Environnement")'); await page.click('#A2\\.1 .lvl-1');
+await page.click('a.tab:has-text("1. Accueil")'); await page.waitForSelector('#A1\\.1 .thumb');
+ok(await page.locator('#A1\\.1 .thumb').count() === 2, 'photos visibles hors ligne');
+// création hors ligne (fetch grille via cache)
+await page.click('#btn-back'); await page.fill('#new-name', 'Micro-crèche Test'); await page.click('button[type=submit]');
+await page.waitForURL(/fiche/); ok(true, 'création audit hors ligne');
+await ctx.setOffline(false);
+// portrait
+await page.setViewportSize({ width: 820, height: 1180 });
+await page.goBack(); await page.waitForSelector('.audit-row');
+await page.click('.audit-link:has-text("Petits Pas")'); await page.click('a.tab:has-text("1. Accueil")'); await page.waitForSelector('#A1\\.1 .thumb');
+await page.screenshot({ path: join(OUT, 's6-axe1-portrait.png') });
+console.log('errors', JSON.stringify(errors));
+await browser.close();

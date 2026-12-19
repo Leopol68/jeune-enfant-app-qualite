@@ -1,0 +1,36 @@
+# Audit qualité EAJE
+
+Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, hors ligne, et produire un rapport d'audit.
+
+## Contenu
+
+- `web/` : l'application, sans étape de build (HTML, CSS, JavaScript natif).
+- `grille/` : la grille d'audit (trame CNAF, 6 axes, 19 critères) en JSON et en version lisible. La copie utilisée par l'application est `web/data/grille-cnaf-v1.json`.
+- `tests/e2e.mjs` : test de bout en bout au format iPad (Playwright).
+
+## Fonctionnement
+
+- Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Rien n'est envoyé sur Internet.
+- L'application fonctionne sans réseau une fois ouverte une première fois (service worker).
+- Chaque audit garde une copie de la grille utilisée : une nouvelle version de la grille ne modifie pas les audits passés.
+- Les photos sont réduites à 1600 px (JPEG) dès la prise de vue.
+- Sauvegarde : bouton « Exporter » (fichier `.json` avec photos), à ranger dans Fichiers ou iCloud Drive. « Importer » le restaure.
+
+## Développement
+
+```sh
+npm install
+npm start          # http://localhost:8080
+npm test           # dans un autre terminal, serveur lancé
+```
+
+À chaque modification des fichiers de `web/`, incrémenter `CACHE` dans `web/sw.js` pour que les iPad récupèrent la nouvelle version.
+
+## Mise en ligne
+
+Le workflow `.github/workflows/pages.yml` publie `web/` sur GitHub Pages à chaque push sur `main`.
+Prérequis : dans *Settings > Pages*, choisir la source « GitHub Actions ». GitHub Pages sur un dépôt privé demande un compte GitHub payant.
+
+## Installation sur iPad
+
+Ouvrir l'adresse dans Safari, puis Partager > « Sur l'écran d'accueil ». Utiliser ensuite l'icône installée : les données y sont mieux protégées contre l'effacement automatique de Safari.

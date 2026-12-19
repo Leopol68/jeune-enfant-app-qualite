@@ -1,0 +1,371 @@
+import { db, requestPersistence, storageEstimate } from './db.js';
+import { compressImage, blobToDataURL, dataURLToBlob } from './photos.js';
+import { h, uid, debounce, fmtDate, fmtBytes, download } from './util.js';
+
+const GRILLE_URL = 'data/grille-cnaf-v1.json';
+const view = document.getElementById('view');
+const titleEl = document.getElementById('title');
+const backBtn = document.getElementById('btn-back');
+let objectURLs = [];
+
+// ---------- Démarrage ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+requestPersistence();
+updateNet();
+window.addEventListener('online', updateNet);
+window.addEventListener('offline', updateNet);
+window.addEventListener('hashchange', route);
+backBtn.addEventListener('click', () => { location.hash = '#/'; });
+route();
+
+function updateNet() {
+  const el = document.getElementById('net');
+  el.textContent = navigator.onLine ? 'En ligne' : 'Hors ligne';
+  el.className = 'net ' + (navigator.onLine ? 'on' : 'off');
+}
+
+export function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+function clearURLs() { objectURLs.forEach(URL.revokeObjectURL); objectURLs = []; }
+function objURL(blob) { const u = URL.createObjectURL(blob); objectURLs.push(u); return u; }
+
+async function route() {
+  clearURLs();
+  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  try {
+    if (parts[0] === 'audit' && parts[1]) await renderAudit(parts[1], parts[2] || 'fiche');
+    else await renderHome();
+  } catch (err) {
+    console.error(err);
+    view.replaceChildren(h('p', { class: 'error', text: 'Erreur : ' + err.message }));
+  }
+  window.scrollTo(0, 0);
+}
+
+// ---------- Calculs ----------
+export function progress(audit) {
+  const all = audit.grille.axes.flatMap((a) => a.criteres);
+  const done = all.filter((c) => audit.reponses[c.id]?.niveau != null).length;
+  return { done, total: all.length };
+}
+
+export function axeStats(audit, axe) {
+  const notes = axe.criteres.map((c) => audit.reponses[c.id]?.niveau).filter((n) => typeof n === 'number');
+  const ne = axe.criteres.filter((c) => audit.reponses[c.id]?.niveau === 'NE').length;
+  const moyenne = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
+  return { moyenne, notes: notes.length, ne, total: axe.criteres.length };
+}
+
+// ---------- Accueil : liste des audits ----------
+async function renderHome() {
+  titleEl.textContent = 'Audits qualité EAJE';
+  backBtn.hidden = true;
+  const audits = (await db.listAudits()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+  const nameInput = h('input', { type: 'text', placeholder: 'Nom de la crèche', required: true, id: 'new-name' });
+  const dateInput = h('input', { type: 'date', value: new Date().toISOString().slice(0, 10), required: true, id: 'new-date' });
+  const form = h('form', { class: 'card new-audit', onsubmit: async (e) => {
+    e.preventDefault();
+    const a = await createAudit(nameInput.value.trim(), dateInput.value);
+    location.hash = `#/audit/${a.id}/fiche`;
+  } },
+    h('h2', { text: 'Nouvel audit' }),
+    h('div', { class: 'row' },
+      h('label', {}, 'Crèche', nameInput),
+      h('label', {}, "Date d'audit", dateInput),
+      h('button', { type: 'submit', class: 'primary', text: 'Créer' })));
+
+  const list = h('div', { class: 'audit-list' },
+    audits.length ? audits.map(auditRow) : h('p', { class: 'muted', text: 'Aucun audit pour le moment.' }));
+
+  const importInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: (e) => importAudit(e.target.files[0]) });
+  const est = await storageEstimate();
+  const tools = h('div', { class: 'card tools' },
+    h('h2', { text: 'Sauvegarde' }),
+    h('p', { class: 'muted', text: "Les audits sont enregistrés sur cet iPad uniquement. Exportez chaque audit terminé (bouton « Exporter ») et rangez le fichier dans Fichiers ou iCloud Drive." }),
+    h('button', { text: 'Importer un audit (.json)', onclick: () => importInput.click() }),
+    importInput,
+    est ? h('p', { class: 'muted small', text: `Espace utilisé : ${fmtBytes(est.usage || 0)}${est.quota ? ' sur ' + fmtBytes(est.quota) : ''}` }) : null);
+
+  view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list, tools);
+}
+
+function auditRow(a) {
+  const p = progress(a);
+  const nom = a.fiche.nom_eaje || 'Sans nom';
+  return h('div', { class: 'card audit-row' },
+    h('a', { href: `#/audit/${a.id}/fiche`, class: 'audit-link' },
+      h('strong', { text: nom }),
+      h('span', { class: 'muted', text: `${fmtDate(a.dateAudit)} · ${p.done}/${p.total} critères` }),
+      h('div', { class: 'bar' }, h('div', { style: `width:${(100 * p.done) / p.total}%` }))),
+    h('div', { class: 'row-actions' },
+      h('button', { text: 'Exporter', onclick: () => exportAudit(a.id) }),
+      h('button', { class: 'danger', text: 'Supprimer', onclick: async () => {
+        if (!confirm(`Supprimer définitivement l'audit « ${nom} » et ses photos ?`)) return;
+        await db.deleteAudit(a.id);
+        toast('Audit supprimé');
+        route();
+      } })));
+}
+
+async function createAudit(nom, date) {
+  const grille = await (await fetch(GRILLE_URL)).json();
+  const now = new Date().toISOString();
+  const audit = {
+    id: uid(),
+    createdAt: now,
+    updatedAt: now,
+    dateAudit: date,
+    // Copie de la grille : un audit garde la version utilisée même si la grille évolue.
+    grille,
+    fiche: Object.fromEntries(grille.fiche_etablissement.map((f) => [f.id, ''])),
+    reponses: {},
+  };
+  audit.fiche.nom_eaje = nom;
+  await db.putAudit(audit);
+  return audit;
+}
+
+// ---------- Export / import ----------
+async function exportAudit(id) {
+  const audit = await db.getAudit(id);
+  const photos = await db.photosOf(id);
+  const payload = {
+    format: 'audit-eaje', formatVersion: 1, exportedAt: new Date().toISOString(),
+    audit,
+    photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: undefined, dataURL: await blobToDataURL(p.blob) }))),
+  };
+  const nom = (audit.fiche.nom_eaje || 'audit').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  const filename = `audit-${nom}-${audit.dateAudit}.json`;
+  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  // Sur iPad (surtout en mode app installée), le partage est plus fiable que le téléchargement :
+  // il propose « Enregistrer dans Fichiers », AirDrop, Mail…
+  const file = new File([blob], filename, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: filename }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  download(filename, blob);
+  toast('Export prêt');
+}
+
+async function importAudit(file) {
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.format !== 'audit-eaje' || !data.audit?.id) throw new Error("Ce fichier n'est pas un export d'audit.");
+    const exists = await db.getAudit(data.audit.id);
+    if (exists && !confirm('Cet audit existe déjà sur cet iPad. Le remplacer par le fichier importé ?')) return;
+    if (exists) await db.deleteAudit(data.audit.id);
+    await db.putAudit(data.audit);
+    for (const p of data.photos || []) {
+      const { dataURL, ...rest } = p;
+      await db.putPhoto({ ...rest, blob: await dataURLToBlob(dataURL) });
+    }
+    toast('Audit importé');
+    route();
+  } catch (err) {
+    alert('Import impossible : ' + err.message);
+  }
+}
+
+// ---------- Écran d'audit ----------
+async function renderAudit(id, tab) {
+  const audit = await db.getAudit(id);
+  if (!audit) { location.hash = '#/'; return; }
+  backBtn.hidden = false;
+  titleEl.textContent = audit.fiche.nom_eaje || 'Audit';
+
+  const status = h('span', { class: 'save-status muted', text: 'Enregistré' });
+  const persist = async () => {
+    audit.updatedAt = new Date().toISOString();
+    await db.putAudit(audit);
+    status.textContent = 'Enregistré';
+  };
+  const saveSoon = debounce(persist, 400);
+  const markDirty = () => { status.textContent = 'Enregistrement…'; saveSoon(); };
+  window.onpagehide = () => saveSoon.flush();
+
+  const tabs = [{ id: 'fiche', label: 'Fiche' }, ...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }];
+  const nav = h('nav', { class: 'tabs' }, tabs.map((t) => {
+    const axe = audit.grille.axes.find((a) => a.id === t.id);
+    let badge = null;
+    if (axe) {
+      const done = axe.criteres.filter((c) => audit.reponses[c.id]?.niveau != null).length;
+      badge = h('span', { class: 'badge' + (done === axe.criteres.length ? ' full' : ''), text: `${done}/${axe.criteres.length}` });
+    }
+    return h('a', { href: `#/audit/${id}/${t.id}`, class: 'tab' + (t.id === tab ? ' active' : '') }, t.label, badge);
+  }));
+
+  let content;
+  if (tab === 'fiche') content = renderFiche(audit, markDirty);
+  else if (tab === 'synthese') content = renderSynthese(audit);
+  else {
+    const axe = audit.grille.axes.find((a) => a.id === tab);
+    if (!axe) { location.hash = `#/audit/${id}/fiche`; return; }
+    const photos = await db.photosOf(id);
+    content = renderAxe(audit, axe, photos, { markDirty, persist, refreshNav: () => route() });
+  }
+
+  const idx = tabs.findIndex((t) => t.id === tab);
+  const pager = h('div', { class: 'pager' },
+    idx > 0 ? h('a', { class: 'button', href: `#/audit/${id}/${tabs[idx - 1].id}`, text: '‹ Précédent' }) : h('span'),
+    idx < tabs.length - 1 ? h('a', { class: 'button primary', href: `#/audit/${id}/${tabs[idx + 1].id}`, text: 'Suivant ›' }) : h('span'));
+
+  view.replaceChildren(h('div', { class: 'audit-layout' }, nav, h('section', { class: 'audit-main' }, h('div', { class: 'status-line' }, status), content, pager)));
+}
+
+function renderFiche(audit, markDirty) {
+  const fields = audit.grille.fiche_etablissement.map((f) => {
+    const common = { value: audit.fiche[f.id] ?? '', oninput: (e) => { audit.fiche[f.id] = e.target.value; markDirty(); if (f.id === 'nom_eaje') titleEl.textContent = e.target.value || 'Audit'; } };
+    const input = f.type === 'texte_long' ? h('textarea', { rows: 2, ...common })
+      : h('input', { type: f.type === 'entier' ? 'number' : 'text', inputmode: f.type === 'entier' ? 'numeric' : null, min: f.type === 'entier' ? '0' : null, ...common });
+    return h('label', {}, f.libelle, input);
+  });
+  const date = h('label', {}, "Date d'audit", h('input', { type: 'date', value: audit.dateAudit, oninput: (e) => { audit.dateAudit = e.target.value; markDirty(); } }));
+  return h('div', { class: 'card form-grid' }, h('h2', { text: "Présentation de l'EAJE" }), date, ...fields);
+}
+
+function renderAxe(audit, axe, allPhotos, ctx) {
+  const scale = audit.grille.echelle;
+  const neOpt = audit.grille.option_non_evalue;
+  return h('div', {},
+    h('h2', { class: 'section', text: `${axe.numero}. ${axe.titre}` }),
+    h('details', { class: 'legend' }, h('summary', { text: 'Rappel de l’échelle' }),
+      h('ul', {}, scale.map((s) => h('li', {}, h('b', { text: s.valeur + ' ' }), s.libelle)),
+        neOpt?.actif ? h('li', {}, h('b', { text: 'NE ' }), neOpt.libelle) : null)),
+    axe.criteres.map((c) => critereCard(audit, c, allPhotos.filter((p) => p.critereId === c.id), ctx)));
+}
+
+function critereCard(audit, c, photos, ctx) {
+  const rep = (audit.reponses[c.id] ||= { niveau: null, commentaire: '' });
+  const scale = audit.grille.echelle;
+  const neOpt = audit.grille.option_non_evalue;
+
+  const levelBtns = h('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Niveau' });
+  const opts = [...scale.map((s) => ({ v: s.valeur, label: String(s.valeur), title: s.libelle })),
+    ...(neOpt?.actif ? [{ v: 'NE', label: 'NE', title: neOpt.libelle }] : [])];
+  const paint = () => levelBtns.querySelectorAll('button').forEach((b) => {
+    const on = String(rep.niveau) === b.dataset.v;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on);
+  });
+  opts.forEach((o) => levelBtns.append(h('button', {
+    type: 'button', role: 'radio', class: `lvl lvl-${o.v}`, 'data-v': String(o.v), title: o.title, text: o.label,
+    onclick: async () => {
+      rep.niveau = rep.niveau === o.v ? null : o.v; // second appui = effacer
+      paint();
+      levelHint.textContent = currentHint();
+      await ctx.persist();
+      updateTabBadges(audit);
+    },
+  })));
+  const currentHint = () => opts.find((o) => o.v === rep.niveau)?.title || 'Non noté';
+  const levelHint = h('span', { class: 'level-hint muted', text: currentHint() });
+  paint();
+
+  const comment = h('textarea', {
+    rows: 3, placeholder: 'Commentaires / pistes d’amélioration', value: rep.commentaire || '',
+    oninput: (e) => { rep.commentaire = e.target.value; ctx.markDirty(); },
+  });
+
+  const gallery = h('div', { class: 'gallery' });
+  const renderGallery = (list) => {
+    gallery.replaceChildren(...list.map((p) => h('button', { type: 'button', class: 'thumb', 'aria-label': 'Voir la photo', onclick: () => openPhoto(p, list, renderGallery) },
+      h('img', { src: objURL(p.blob), alt: p.legende || 'Photo' }))));
+  };
+  renderGallery(photos);
+
+  const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    for (const f of files) {
+      try {
+        const { blob, width, height } = await compressImage(f);
+        const p = { id: uid(), auditId: audit.id, critereId: c.id, blob, width, height, legende: '', createdAt: new Date().toISOString() };
+        await db.putPhoto(p);
+        photos.push(p);
+      } catch (err) {
+        toast('Photo illisible : ' + err.message);
+      }
+    }
+    renderGallery(photos);
+    await ctx.persist();
+    toast(files.length > 1 ? `${files.length} photos ajoutées` : 'Photo ajoutée');
+  } });
+
+  return h('article', { class: 'card critere', id: c.id },
+    h('header', {}, h('span', { class: 'ref', text: c.id }), h('h3', { text: c.libelle })),
+    h('p', { class: 'indic' }, h('span', { class: 'muted', text: 'Observation / indicateur : ' }), c.indicateurs),
+    h('div', { class: 'level-row' }, levelBtns, levelHint),
+    comment,
+    h('div', { class: 'photo-row' }, gallery, h('button', { type: 'button', class: 'add-photo', text: '+ Photo', onclick: () => fileInput.click() }), fileInput));
+}
+
+function updateTabBadges(audit) {
+  document.querySelectorAll('.tabs .tab').forEach((a) => {
+    const axeId = a.getAttribute('href').split('/').pop();
+    const axe = audit.grille.axes.find((x) => x.id === axeId);
+    if (!axe) return;
+    const done = axe.criteres.filter((c) => audit.reponses[c.id]?.niveau != null).length;
+    const b = a.querySelector('.badge');
+    b.textContent = `${done}/${axe.criteres.length}`;
+    b.classList.toggle('full', done === axe.criteres.length);
+  });
+}
+
+function openPhoto(p, list, rerender) {
+  const saveLegende = debounce(() => db.putPhoto(p), 300);
+  const legende = h('input', { type: 'text', placeholder: 'Légende (facultatif)', value: p.legende || '',
+    oninput: (e) => { p.legende = e.target.value; saveLegende(); } });
+  const close = () => {
+    saveLegende.flush();
+    overlay.remove();
+    rerender(list);
+  };
+  const overlay = h('div', { class: 'overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+    h('div', { class: 'viewer' },
+      h('img', { src: objURL(p.blob), alt: p.legende || 'Photo' }),
+      legende,
+      h('div', { class: 'row-actions' },
+        h('button', { class: 'danger', text: 'Supprimer la photo', onclick: async () => {
+          if (!confirm('Supprimer cette photo ?')) return;
+          await db.deletePhoto(p.id);
+          list.splice(list.indexOf(p), 1);
+          overlay.remove();
+          rerender(list);
+        } }),
+        h('button', { class: 'primary', text: 'Fermer', onclick: close }))));
+  document.body.append(overlay);
+}
+
+function renderSynthese(audit) {
+  const p = progress(audit);
+  const rows = audit.grille.axes.map((axe) => {
+    const s = axeStats(audit, axe);
+    return h('tr', {},
+      h('td', { text: `${axe.numero}. ${axe.titre}` }),
+      h('td', { class: 'num', text: s.moyenne == null ? '–' : s.moyenne.toFixed(1).replace('.', ',') }),
+      h('td', { class: 'num', text: `${s.notes + s.ne}/${s.total}` }),
+      h('td', { class: 'num', text: String(s.ne) }));
+  });
+  const manquants = audit.grille.axes.flatMap((a) => a.criteres.filter((c) => audit.reponses[c.id]?.niveau == null).map((c) => ({ a, c })));
+  return h('div', {},
+    h('h2', { class: 'section', text: 'Synthèse' }),
+    h('div', { class: 'card' },
+      h('p', { text: `${p.done} critères renseignés sur ${p.total}.` }),
+      h('table', { class: 'synth' },
+        h('thead', {}, h('tr', {}, h('th', { text: 'Axe' }), h('th', { text: 'Moyenne' }), h('th', { text: 'Renseignés' }), h('th', { text: 'NE' }))),
+        h('tbody', {}, rows))),
+    manquants.length ? h('div', { class: 'card' }, h('h3', { text: 'Critères restant à noter' }),
+      h('ul', {}, manquants.map(({ a, c }) => h('li', {}, h('a', { href: `#/audit/${audit.id}/${a.id}`, text: `${c.id} ${c.libelle}` }))))) : null,
+    h('p', { class: 'muted', text: 'La génération du rapport PDF arrive à la prochaine étape.' }));
+}

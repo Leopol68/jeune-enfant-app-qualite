@@ -1,0 +1,13 @@
+{
+  "name": "jeune-enfant-app-qualite",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "http-server web -p 8080 -c-1",
+    "test": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "playwright": "^1.50.0"
+  }
+}

@@ -1,6 +1,8 @@
 import { db, requestPersistence, storageEstimate } from './db.js';
 import { compressImage, blobToDataURL, dataURLToBlob } from './photos.js';
-import { h, uid, debounce, fmtDate, fmtBytes, download } from './util.js';
+import { h, uid, debounce, fmtDate, fmtBytes, shareOrDownload } from './util.js';
+import { buildReport, loadSettings } from './report.js';
+import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats } from './stats.js';
 
 const GRILLE_URL = 'data/grille-cnaf-v1.json';
 const view = document.getElementById('view');
@@ -50,20 +52,6 @@ async function route() {
   window.scrollTo(0, 0);
 }
 
-// ---------- Calculs ----------
-export function progress(audit) {
-  const all = audit.grille.axes.flatMap((a) => a.criteres);
-  const done = all.filter((c) => audit.reponses[c.id]?.niveau != null).length;
-  return { done, total: all.length };
-}
-
-export function axeStats(audit, axe) {
-  const notes = axe.criteres.map((c) => audit.reponses[c.id]?.niveau).filter((n) => typeof n === 'number');
-  const ne = axe.criteres.filter((c) => audit.reponses[c.id]?.niveau === 'NE').length;
-  const moyenne = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
-  return { moyenne, notes: notes.length, ne, total: axe.criteres.length };
-}
-
 // ---------- Accueil : liste des audits ----------
 async function renderHome() {
   titleEl.textContent = 'Audits qualité EAJE';
@@ -95,7 +83,7 @@ async function renderHome() {
     importInput,
     est ? h('p', { class: 'muted small', text: `Espace utilisé : ${fmtBytes(est.usage || 0)}${est.quota ? ' sur ' + fmtBytes(est.quota) : ''}` }) : null);
 
-  view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list, tools);
+  view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list, await settingsCard(), tools);
 }
 
 function auditRow(a) {
@@ -145,16 +133,8 @@ async function exportAudit(id) {
   };
   const nom = (audit.fiche.nom_eaje || 'audit').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
   const filename = `audit-${nom}-${audit.dateAudit}.json`;
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-  // Sur iPad (surtout en mode app installée), le partage est plus fiable que le téléchargement :
-  // il propose « Enregistrer dans Fichiers », AirDrop, Mail…
-  const file = new File([blob], filename, { type: 'application/json' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: filename }); return; }
-    catch (err) { if (err.name === 'AbortError') return; }
-  }
-  download(filename, blob);
-  toast('Export prêt');
+  const r = await shareOrDownload(filename, new Blob([JSON.stringify(payload)], { type: 'application/json' }));
+  if (r === 'downloaded') toast('Export prêt');
 }
 
 async function importAudit(file) {
@@ -194,7 +174,7 @@ async function renderAudit(id, tab) {
   const markDirty = () => { status.textContent = 'Enregistrement…'; saveSoon(); };
   window.onpagehide = () => saveSoon.flush();
 
-  const tabs = [{ id: 'fiche', label: 'Fiche' }, ...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }];
+  const tabs = [{ id: 'fiche', label: 'Fiche' }, ...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }, { id: 'rapport', label: 'Rapport PDF' }];
   const nav = h('nav', { class: 'tabs' }, tabs.map((t) => {
     const axe = audit.grille.axes.find((a) => a.id === t.id);
     let badge = null;
@@ -208,6 +188,7 @@ async function renderAudit(id, tab) {
   let content;
   if (tab === 'fiche') content = renderFiche(audit, markDirty);
   else if (tab === 'synthese') content = renderSynthese(audit);
+  else if (tab === 'rapport') content = renderRapport(audit, markDirty, saveSoon);
   else {
     const axe = audit.grille.axes.find((a) => a.id === tab);
     if (!axe) { location.hash = `#/audit/${id}/fiche`; return; }
@@ -347,17 +328,6 @@ function openPhoto(p, list, rerender) {
   document.body.append(overlay);
 }
 
-// Note sur l'échelle de la grille (max = plus haut niveau, aujourd'hui 4).
-export const scaleMax = (audit) => Math.max(...audit.grille.echelle.map((e) => e.valeur));
-export const fmtNote = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','));
-// Classe de couleur : arrondi au niveau le plus proche (1-2 orange, 3-4 vert).
-export const levelClass = (n) => (n == null ? 'c-none' : `c-${Math.min(4, Math.max(1, Math.round(n)))}`);
-
-export function globalStats(audit) {
-  const notes = Object.values(audit.reponses).map((r) => r.niveau).filter((n) => typeof n === 'number');
-  return { moyenne: notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null, notes: notes.length };
-}
-
 function scorePill(n, max, big = false) {
   return h('span', { class: `score ${levelClass(n)}${big ? ' big' : ''}` },
     h('b', { text: fmtNote(n) }), h('span', { class: 'max', text: ` /${max}` }));
@@ -401,5 +371,77 @@ function renderSynthese(audit) {
     h('h2', { class: 'section', text: 'Synthèse' }),
     head,
     h('div', { class: 'axes-grid' }, axes),
-    h('p', { class: 'muted', text: 'La génération du rapport PDF arrive à la prochaine étape.' }));
+    h('a', { class: 'button primary', href: `#/audit/${audit.id}/rapport`, text: 'Préparer le rapport PDF ›' }));
+}
+
+// ---------- Paramètres du rapport (logo, consultante) ----------
+async function settingsCard() {
+  const st = await loadSettings();
+  const save = debounce((k, v) => db.setSetting(k, v).then(() => toast('Paramètre enregistré')), 600);
+  const logoBox = h('div', { class: 'logo-box' });
+  const paintLogo = (dataURL) => logoBox.replaceChildren(dataURL
+    ? h('img', { src: dataURL, alt: 'Logo' })
+    : h('span', { class: 'muted small', text: 'Aucun logo' }));
+  paintLogo(st.logo);
+  const logoInput = h('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const dataURL = await resizeLogo(f);
+    await db.setSetting('logo', dataURL);
+    paintLogo(dataURL);
+    toast('Logo enregistré');
+  } });
+  return h('details', { class: 'card settings' },
+    h('summary', {}, h('strong', { text: 'Paramètres du rapport' }), h('span', { class: 'muted small', text: ' · logo, nom de la consultante' })),
+    h('div', { class: 'form-grid' },
+      h('label', {}, 'Nom de la consultante', h('input', { type: 'text', value: st.consultante, placeholder: 'Prénom Nom', oninput: (e) => save('consultante', e.target.value) })),
+      h('label', {}, 'Structure / activité (facultatif)', h('input', { type: 'text', value: st.structure, placeholder: 'Ex. : Conseil qualité petite enfance', oninput: (e) => save('structure', e.target.value) })),
+      h('div', {}, h('div', { class: 'muted small', text: 'Logo (PNG ou JPEG, affiché en couverture du rapport)' }),
+        h('div', { class: 'row' }, logoBox,
+          h('button', { type: 'button', text: 'Choisir un logo', onclick: () => logoInput.click() }),
+          h('button', { type: 'button', class: 'danger', text: 'Retirer', onclick: async () => { await db.setSetting('logo', null); paintLogo(null); } }),
+          logoInput))));
+}
+
+async function resizeLogo(file) {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+
+// ---------- Onglet Rapport ----------
+function renderRapport(audit, markDirty, saveSoon) {
+  audit.rapport ||= { synthese: '', recommandations: '' };
+  const p = progress(audit);
+  const area = (key, label, placeholder, rows) => h('label', {}, label, h('textarea', {
+    rows, placeholder, value: audit.rapport[key] || '',
+    oninput: (e) => { audit.rapport[key] = e.target.value; markDirty(); },
+  }));
+  const btn = h('button', { type: 'button', class: 'primary big-btn', text: 'Générer le rapport PDF', onclick: async () => {
+    saveSoon.flush();
+    btn.disabled = true; btn.textContent = 'Génération en cours…';
+    try {
+      const { blob, filename } = await buildReport(audit.id);
+      const r = await shareOrDownload(filename, blob);
+      if (r === 'downloaded') toast('Rapport généré');
+    } catch (err) {
+      console.error(err);
+      alert('Le rapport n’a pas pu être généré : ' + err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = 'Générer le rapport PDF';
+    }
+  } });
+  return h('div', {},
+    h('h2', { class: 'section', text: 'Rapport PDF' }),
+    p.done < p.total ? h('p', { class: 'card warn', text: `Attention : ${p.total - p.done} critère(s) ne sont pas encore notés. Ils apparaîtront « non renseignés » dans le rapport.` }) : null,
+    h('div', { class: 'card form-grid' },
+      h('p', { class: 'muted small', text: 'Ces deux textes apparaissent dans le rapport, après les résultats. Laissez-les vides pour un rapport sans synthèse rédigée.' }),
+      area('synthese', 'Synthèse générale', 'Impression d’ensemble, éléments marquants de la visite…', 6),
+      area('recommandations', 'Recommandations et plan d’actions', 'Actions prioritaires, échéances, accompagnement proposé…', 6)),
+    h('div', { class: 'card' },
+      h('p', { class: 'muted small', text: 'Le rapport contient : couverture (avec logo), présentation de l’établissement, notes par axe, points forts et marges de progression, synthèse, puis le détail de chaque critère avec commentaires et photos. Il est généré sur l’iPad, sans connexion.' }),
+      btn));
 }

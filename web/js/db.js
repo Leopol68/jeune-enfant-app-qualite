@@ -1,6 +1,6 @@
 // Stockage local (IndexedDB) : audits et photos, sur l'appareil uniquement.
 const DB_NAME = 'audit-eaje';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise;
 
 function open() {
@@ -14,6 +14,7 @@ function open() {
         const s = db.createObjectStore('photos', { keyPath: 'id' });
         s.createIndex('auditId', 'auditId');
       }
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -47,6 +48,8 @@ export const db = {
   putPhoto: (p) => tx('photos', 'readwrite', (s) => { s.put(p); }),
   getPhoto: (id) => tx('photos', 'readonly', (s) => req2p(s.get(id))),
   deletePhoto: (id) => tx('photos', 'readwrite', (s) => { s.delete(id); }),
+  getSetting: (key) => tx('settings', 'readonly', (s) => req2p(s.get(key))).then((r) => r?.value),
+  setSetting: (key, value) => tx('settings', 'readwrite', (s) => { s.put({ key, value }); }),
   photosOf: (auditId) => tx('photos', 'readonly', (s) => req2p(s.index('auditId').getAll(auditId))),
 };
 

@@ -42,3 +42,15 @@ export function download(filename, blob) {
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+
+// Sur iPad (surtout en mode app installée), le partage est plus fiable que le téléchargement :
+// il propose « Enregistrer dans Fichiers », AirDrop, Mail… Repli : téléchargement classique.
+export async function shareOrDownload(filename, blob) {
+  const file = new File([blob], filename, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: filename }); return 'shared'; }
+    catch (err) { if (err.name === 'AbortError') return 'aborted'; }
+  }
+  download(filename, blob);
+  return 'downloaded';
+}

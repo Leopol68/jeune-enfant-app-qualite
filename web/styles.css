@@ -145,3 +145,12 @@ table.synth { width: 100%; border-collapse: collapse; }
 .c-none .chip-note { background: transparent; border: 2px dashed #b9b5ac; color: var(--muted); }
 .c-ne .chip-note { font-size: 11px; }
 .c-ne .chip-note::after { content: ''; }
+
+/* ---------- Rapport et paramètres ---------- */
+.warn { background: #fdf0dd; border-color: #eea040; color: #6b4210; }
+.big-btn { font-size: 18px; min-height: 52px; padding: 10px 24px; }
+.big-btn:disabled { opacity: .6; }
+.settings summary { cursor: pointer; min-height: 32px; margin-bottom: 4px; }
+.settings[open] summary { margin-bottom: 14px; }
+.logo-box { width: 160px; height: 80px; border: 1px dashed var(--bord); border-radius: 8px; display: grid; place-items: center; background: #fff; overflow: hidden; }
+.logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }

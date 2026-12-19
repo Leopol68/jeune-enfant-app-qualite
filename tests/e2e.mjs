@@ -80,10 +80,22 @@ ok(await page.locator('#A1\\.1 .thumb').count() === 2, 'photos visibles hors lig
 // création hors ligne (fetch grille via cache)
 await page.click('#btn-back'); await page.fill('#new-name', 'Micro-crèche Test'); await page.click('button[type=submit]');
 await page.waitForURL(/fiche/); ok(true, 'création audit hors ligne');
+// rapport PDF, généré hors ligne
+await page.click('#btn-back'); await page.waitForSelector('.settings');
+await page.click('.settings summary');
+await page.fill('.settings input[placeholder="Prénom Nom"]', 'Edith Collotte');
+await page.setInputFiles('.settings input[type=file]', join(DIR, '..', 'web', 'icons', 'icon-512.png'));
+await page.waitForSelector('.logo-box img'); await page.waitForTimeout(800);
+await page.click('.audit-link:has-text("Petits Pas")'); await page.click('a.tab:has-text("Rapport PDF")');
+await page.fill('label:has-text("Synthèse générale") textarea', "Visite réalisée sur une matinée complète. L'équipe est accueillante et disponible.\n\nLes espaces demandent à être réorganisés.");
+await page.fill('label:has-text("Recommandations") textarea', "1. Réaménager l'espace motricité.\n2. Formaliser le protocole d'hygiène.");
+const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('button:has-text("Générer le rapport PDF")')]);
+await pdf.saveAs(join(OUT, 'rapport.pdf'));
+ok((await import('node:fs')).statSync(join(OUT, 'rapport.pdf')).size > 20000, 'rapport PDF généré hors ligne');
 await ctx.setOffline(false);
 // portrait
 await page.setViewportSize({ width: 820, height: 1180 });
-await page.goBack(); await page.waitForSelector('.audit-row');
+await page.goto(B); await page.waitForSelector('.audit-row');
 await page.click('.audit-link:has-text("Petits Pas")'); await page.click('a.tab:has-text("1. Accueil")'); await page.waitForSelector('#A1\\.1 .thumb');
 await page.screenshot({ path: join(OUT, 's6-axe1-portrait.png') });
 console.log('errors', JSON.stringify(errors));

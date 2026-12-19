@@ -1,9 +1,10 @@
 // Service worker : met l'application en cache pour fonctionner sans réseau.
 // Incrémenter CACHE à chaque déploiement pour forcer la mise à jour.
-const CACHE = 'audit-eaje-v2';
+const CACHE = 'audit-eaje-v3';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js',
+  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/stats.js', 'js/report.js',
+  'vendor/pdfmake/pdfmake.min.js', 'vendor/pdfmake/vfs_fonts.js',
   'data/grille-cnaf-v1.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

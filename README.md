@@ -14,6 +14,9 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 - Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Rien n'est envoyé sur Internet.
 - L'application fonctionne sans réseau une fois ouverte une première fois (service worker).
 - Chaque audit garde une copie de la grille utilisée : une nouvelle version de la grille ne modifie pas les audits passés.
+- Chaque audit s'ouvre sur un sous-menu : Protocoles, Évaluation globale (grille, synthèse, rapport), Infos générales, Quiz.
+- Liste des protocoles (également celle des quiz) : `web/js/protocoles.js`.
+- Le contenu des quiz n'est **pas** dans ce dépôt public : il s'importe une fois sur l'iPad (écran « Quiz », fichier JSON au format `quiz-eaje`). Les liens Kahoot se saisissent sur le même écran ou viennent du fichier (champ `kahoot`).
 - Les photos sont réduites à 1600 px (JPEG) dès la prise de vue.
 - Rapport PDF généré sur l'iPad, hors ligne (onglet « Rapport PDF » d'un audit), avec [pdfmake](https://github.com/bpampuch/pdfmake) 0.2.23 (licence MIT, copié dans `web/vendor/pdfmake/`). Logo et nom de la consultante : « Paramètres du rapport » sur l'accueil.
 - Sauvegarde : bouton « Exporter » (fichier `.json` avec photos), à ranger dans Fichiers ou iCloud Drive. « Importer » le restaure.

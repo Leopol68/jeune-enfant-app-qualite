@@ -3,6 +3,8 @@ import { compressImage, blobToDataURL, dataURLToBlob } from './photos.js';
 import { h, uid, debounce, fmtDate, fmtBytes, shareOrDownload } from './util.js';
 import { buildReport, loadSettings } from './report.js';
 import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats } from './stats.js';
+import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
+import { loadQuiz, importQuiz, saveLienKahoot } from './quiz.js';
 
 const GRILLE_URL = 'data/grille-cnaf-v1.json';
 const view = document.getElementById('view');
@@ -19,7 +21,8 @@ updateNet();
 window.addEventListener('online', updateNet);
 window.addEventListener('offline', updateNet);
 window.addEventListener('hashchange', route);
-backBtn.addEventListener('click', () => { location.hash = '#/'; });
+let backTo = '#/';
+backBtn.addEventListener('click', () => { location.hash = backTo; });
 route();
 
 function updateNet() {
@@ -43,7 +46,7 @@ async function route() {
   clearURLs();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   try {
-    if (parts[0] === 'audit' && parts[1]) await renderAudit(parts[1], parts[2] || 'fiche');
+    if (parts[0] === 'audit' && parts[1]) await renderAuditSection(parts[1], parts[2], parts[3]);
     else await renderHome();
   } catch (err) {
     console.error(err);
@@ -63,7 +66,7 @@ async function renderHome() {
   const form = h('form', { class: 'card new-audit', onsubmit: async (e) => {
     e.preventDefault();
     const a = await createAudit(nameInput.value.trim(), dateInput.value);
-    location.hash = `#/audit/${a.id}/fiche`;
+    location.hash = `#/audit/${a.id}`;
   } },
     h('h2', { text: 'Nouvel audit' }),
     h('div', { class: 'row' },
@@ -90,7 +93,7 @@ function auditRow(a) {
   const p = progress(a);
   const nom = a.fiche.nom_eaje || 'Sans nom';
   return h('div', { class: 'card audit-row' },
-    h('a', { href: `#/audit/${a.id}/fiche`, class: 'audit-link' },
+    h('a', { href: `#/audit/${a.id}`, class: 'audit-link' },
       h('strong', { text: nom }),
       h('span', { class: 'muted', text: `${fmtDate(a.dateAudit)} · ${p.done}/${p.total} critères` }),
       h('div', { class: 'bar' }, h('div', { style: `width:${(100 * p.done) / p.total}%` }))),
@@ -158,10 +161,17 @@ async function importAudit(file) {
 }
 
 // ---------- Écran d'audit ----------
-async function renderAudit(id, tab) {
+function setBack(label, hash) {
+  backBtn.hidden = false;
+  backBtn.textContent = '‹ ' + label;
+  backTo = hash;
+}
+
+async function renderAuditSection(id, section, detail) {
   const audit = await db.getAudit(id);
   if (!audit) { location.hash = '#/'; return; }
-  backBtn.hidden = false;
+  const menu = `#/audit/${id}`;
+  if (section) setBack('Menu', menu); else setBack('Audits', '#/');
   titleEl.textContent = audit.fiche.nom_eaje || 'Audit';
 
   const status = h('span', { class: 'save-status muted', text: 'Enregistré' });
@@ -173,8 +183,159 @@ async function renderAudit(id, tab) {
   const saveSoon = debounce(persist, 400);
   const markDirty = () => { status.textContent = 'Enregistrement…'; saveSoon(); };
   window.onpagehide = () => saveSoon.flush();
+  const ctx = { persist, saveSoon, markDirty };
+  const page = (content) => view.replaceChildren(h('div', { class: 'section-page' }, h('div', { class: 'status-line' }, status), content));
 
-  const tabs = [{ id: 'fiche', label: 'Fiche' }, ...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }, { id: 'rapport', label: 'Rapport PDF' }];
+  if (!section) view.replaceChildren(await renderMenu(audit));
+  else if (section === 'infos' || section === 'fiche') page(renderFiche(audit, markDirty));
+  else if (section === 'protocoles') page(renderProtocoles(audit, persist));
+  else if (section === 'quiz') {
+    const liste = await loadQuiz();
+    const quiz = liste.find((q) => q.id === detail);
+    if (quiz?.questions) { setBack('Quiz', `${menu}/quiz`); view.replaceChildren(renderQuiz(quiz)); }
+    else view.replaceChildren(renderQuizListe(audit, liste));
+  } else await renderEvaluation(audit, section === 'evaluation' ? audit.grille.axes[0].id : section, status, ctx);
+}
+
+// ---------- Sous-menu d'un audit ----------
+async function renderMenu(audit) {
+  const fiche = audit.grille.fiche_etablissement;
+  const remplis = fiche.filter((f) => String(audit.fiche[f.id] ?? '').trim()).length;
+  const evaluation = progress(audit);
+  const protocoles = protocolesProgress(audit);
+  const quiz = await loadQuiz();
+  const kahoots = quiz.filter((q) => q.kahoot).length;
+  const tuiles = [
+    { section: 'protocoles', titre: 'Protocoles', texte: 'Connu, appliqué ou non connu par l’équipe', etat: `${protocoles.done}/${protocoles.total} renseignés`, part: protocoles.done / protocoles.total },
+    { section: 'evaluation', titre: 'Évaluation globale', texte: 'Notation par axe, synthèse et rapport PDF', etat: `${evaluation.done}/${evaluation.total} critères notés`, part: evaluation.done / evaluation.total },
+    { section: 'infos', titre: 'Infos générales', texte: 'Fiche de la crèche', etat: `${remplis}/${fiche.length} champs remplis`, part: remplis / fiche.length },
+    { section: 'quiz', titre: 'Quiz', texte: 'Quiz par protocole et liens Kahoot', etat: `${quiz.filter((q) => q.questions).length} quiz · ${kahoots} lien${kahoots > 1 ? 's' : ''} Kahoot` },
+  ];
+  return h('div', {},
+    h('p', { class: 'muted', text: `Audit du ${fmtDate(audit.dateAudit)}` }),
+    h('nav', { class: 'menu-grid', 'aria-label': 'Menu de l’audit' }, tuiles.map((t) =>
+      h('a', { class: 'card menu-tile', href: `#/audit/${audit.id}/${t.section}` },
+        h('h2', { text: t.titre }),
+        h('span', { class: 'muted', text: t.texte }),
+        h('span', { class: 'menu-state', text: t.etat }),
+        t.part == null ? null : h('div', { class: 'bar' }, h('div', { style: `width:${100 * t.part}%` }))))));
+}
+
+// ---------- Protocoles ----------
+function renderProtocoles(audit, persist) {
+  const rep = (audit.protocoles ||= {});
+  const resume = h('p', { class: 'muted proto-summary' });
+  const paintResume = () => {
+    const p = protocolesProgress(audit);
+    resume.textContent = `${p.done}/${p.total} renseignés · ` + STATUTS.map((s) => `${s.label} : ${p.parStatut[s.v]}`).join(' · ');
+  };
+  paintResume();
+  return h('div', {},
+    h('h2', { class: 'section', text: 'Protocoles' }),
+    h('p', { class: 'muted', text: 'Pour chaque protocole, l’équipe indique sa situation. Un second appui efface la réponse.' }),
+    resume,
+    GROUPES.map((g) => [h('h3', { class: 'proto-group', text: g.titre }), h('div', { class: 'card proto-list' }, g.protocoles.map((p) => {
+      const boutons = h('div', { class: 'proto-choices', role: 'group', 'aria-label': p.titre });
+      const paint = () => boutons.querySelectorAll('button').forEach((b) => {
+        const on = rep[p.id] === b.dataset.v;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on);
+      });
+      boutons.append(...STATUTS.map((s) => h('button', { type: 'button', class: `proto-btn proto-${s.v}`, 'data-v': s.v, text: s.label, onclick: async () => {
+        if (rep[p.id] === s.v) delete rep[p.id]; else rep[p.id] = s.v;
+        paint();
+        paintResume();
+        await persist();
+      } })));
+      paint();
+      return h('div', { class: 'proto-row', id: p.id }, h('span', { class: 'proto-title', text: `${Number(p.id.slice(1))}. ${p.titre}` }), boutons);
+    }))]).flat());
+}
+
+// ---------- Quiz ----------
+function renderQuizListe(audit, liste) {
+  const importInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const n = await importQuiz(f);
+      toast(`${n} quiz importés`);
+      route();
+    } catch (err) {
+      alert('Import impossible : ' + err.message);
+    }
+  } });
+  const importe = liste.some((q) => q.questions);
+  return h('div', { class: 'section-page' },
+    h('h2', { class: 'section', text: 'Quiz' }),
+    h('div', { class: importe ? 'row quiz-import' : 'card warn' },
+      importe ? null : h('p', { text: 'Les questions ne sont pas encore sur cet iPad. Importez le fichier de quiz une seule fois : il servira pour tous les audits, même hors ligne.' }),
+      h('button', { type: 'button', text: importe ? 'Mettre à jour les quiz (.json)' : 'Importer les quiz (.json)', onclick: () => importInput.click() }),
+      importInput),
+    h('div', { class: 'card proto-list' }, liste.map((q) => quizRow(audit, q))));
+}
+
+function quizRow(audit, q) {
+  const erreur = h('p', { class: 'error small', role: 'alert' });
+  const champ = h('input', { type: 'url', value: q.kahoot, placeholder: 'https://create.kahoot.it/share/…', 'aria-label': `Lien Kahoot : ${q.titre}` });
+  const form = h('form', { class: 'kahoot-form', hidden: true, novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await saveLienKahoot(q.id, champ.value);
+      toast(champ.value.trim() ? 'Lien Kahoot enregistré' : 'Lien Kahoot retiré');
+      row.replaceWith(quizRow(audit, (await loadQuiz()).find((x) => x.id === q.id)));
+    } catch (err) {
+      erreur.textContent = err.message;
+    }
+  } }, h('div', { class: 'row' }, h('label', {}, 'Lien Kahoot (laisser vide pour le retirer)', champ), h('button', { type: 'submit', class: 'primary', text: 'Enregistrer' })), erreur);
+  const row = h('div', { class: 'proto-row', id: `quiz-${q.id}` },
+    h('span', { class: 'proto-title' }, `${Number(q.id.slice(1))}. ${q.titre}`,
+      q.questions ? h('span', { class: 'muted small', text: ` · ${q.questions.length} questions` }) : null),
+    h('div', { class: 'proto-choices' },
+      q.questions ? h('a', { class: 'button primary', href: `#/audit/${audit.id}/quiz/${q.id}`, text: 'Ouvrir le quiz' }) : null,
+      q.kahoot ? h('a', { class: 'button kahoot', href: q.kahoot, target: '_blank', rel: 'noopener', text: 'Kahoot ↗' }) : null,
+      h('button', { type: 'button', text: q.kahoot ? 'Modifier le lien' : '+ Lien Kahoot', onclick: () => { form.hidden = !form.hidden; if (!form.hidden) champ.focus(); } })),
+    form);
+  return row;
+}
+
+function renderQuiz(quiz) {
+  const choix = quiz.questions.map(() => null);
+  const score = h('p', { class: 'quiz-score', role: 'status' });
+  const cartes = quiz.questions.map((q, i) => {
+    const correction = h('p', { class: 'quiz-fix', hidden: true }, h('b', { text: 'Bonne réponse : ' }), q.choix[q.reponse], q.precision ? h('span', { class: 'muted', text: ` · ${q.precision}` }) : null);
+    return h('fieldset', { class: 'card quiz-q' },
+      h('legend', { text: `${i + 1}. ${q.question}` }),
+      q.choix.map((c, k) => h('label', { class: 'quiz-choice' },
+        h('input', { type: 'radio', name: `q${i}`, onchange: () => { choix[i] = k; } }), h('span', { text: c }))),
+      correction);
+  });
+  const corriger = h('button', { type: 'button', class: 'primary big-btn', text: 'Corriger', onclick: () => {
+    const restantes = choix.filter((c) => c == null).length;
+    if (restantes && !confirm(`${restantes} question(s) sans réponse. Corriger quand même ?`)) return;
+    cartes.forEach((carte, i) => {
+      const { reponse } = quiz.questions[i];
+      carte.classList.add(choix[i] === reponse ? 'juste' : 'faux');
+      carte.querySelectorAll('.quiz-choice').forEach((l, k) => l.classList.toggle('bonne', k === reponse));
+      carte.querySelectorAll('input').forEach((el) => { el.disabled = true; });
+      carte.querySelector('.quiz-fix').hidden = false;
+    });
+    score.textContent = `Score : ${choix.filter((c, i) => c === quiz.questions[i].reponse).length} / ${choix.length}`;
+    corriger.hidden = true;
+    recommencer.hidden = false;
+    window.scrollTo(0, 0);
+  } });
+  const recommencer = h('button', { type: 'button', class: 'big-btn', hidden: true, text: 'Recommencer', onclick: route });
+  return h('div', { class: 'section-page' },
+    h('h2', { class: 'section', text: quiz.titre }),
+    score, cartes,
+    h('div', { class: 'pager' }, h('span'), corriger, recommencer));
+}
+
+// ---------- Évaluation globale : axes, synthèse, rapport ----------
+async function renderEvaluation(audit, tab, status, { persist, saveSoon, markDirty }) {
+  const id = audit.id;
+  const tabs = [...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }, { id: 'rapport', label: 'Rapport PDF' }];
   const nav = h('nav', { class: 'tabs' }, tabs.map((t) => {
     const axe = audit.grille.axes.find((a) => a.id === t.id);
     let badge = null;
@@ -186,14 +347,13 @@ async function renderAudit(id, tab) {
   }));
 
   let content;
-  if (tab === 'fiche') content = renderFiche(audit, markDirty);
-  else if (tab === 'synthese') content = renderSynthese(audit);
+  if (tab === 'synthese') content = renderSynthese(audit);
   else if (tab === 'rapport') content = renderRapport(audit, markDirty, saveSoon);
   else {
     const axe = audit.grille.axes.find((a) => a.id === tab);
-    if (!axe) { location.hash = `#/audit/${id}/fiche`; return; }
+    if (!axe) { location.hash = `#/audit/${id}`; return; }
     const photos = await db.photosOf(id);
-    content = renderAxe(audit, axe, photos, { markDirty, persist, refreshNav: () => route() });
+    content = renderAxe(audit, axe, photos, { markDirty, persist });
   }
 
   const idx = tabs.findIndex((t) => t.id === tab);
@@ -212,7 +372,7 @@ function renderFiche(audit, markDirty) {
     return h('label', {}, f.libelle, input);
   });
   const date = h('label', {}, "Date d'audit", h('input', { type: 'date', value: audit.dateAudit, oninput: (e) => { audit.dateAudit = e.target.value; markDirty(); } }));
-  return h('div', { class: 'card form-grid' }, h('h2', { text: "Présentation de l'EAJE" }), date, ...fields);
+  return h('div', { class: 'card form-grid' }, h('h2', { text: 'Infos générales' }), date, ...fields);
 }
 
 function renderAxe(audit, axe, allPhotos, ctx) {

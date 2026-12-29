@@ -4,8 +4,9 @@ import { h, uid, debounce, fmtDate, fmtBytes, shareOrDownload } from './util.js'
 import { buildReport, loadSettings } from './report.js';
 import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats, pourcent } from './stats.js';
 import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
-import { axesActifs, depuisSocle, ecarts, loadSocle, resetSocle, saveSocle, validerSocle } from './grille.js';
+import { MAX_TEXTE, axesActifs, depuisSocle, ecarts, loadSocle, resetSocle, saveSocle, validerSocle } from './grille.js';
 import { editeurGrille } from './editeur.js';
+import { ajouterALaListe, existe, lireLignes, loadListe, rechercher, saveListe, selectAxe, validerListe } from './biblio.js';
 import { loadQuiz, importQuiz, saveLienKahoot } from './quiz.js';
 
 const view = document.getElementById('view');
@@ -14,6 +15,7 @@ const backBtn = document.getElementById('btn-back');
 let objectURLs = [];
 // Enregistrement en attente : à terminer avant de relire l'audit, sinon la dernière frappe serait perdue.
 let pendingSave = null;
+let retourListe = '#/'; // écran d'où l'on a ouvert la liste de critères
 window.addEventListener('pagehide', () => { if (pendingSave) pendingSave(); });
 
 // ---------- Démarrage ----------
@@ -48,11 +50,13 @@ function objURL(blob) { const u = URL.createObjectURL(blob); objectURLs.push(u);
 
 async function route() {
   if (pendingSave) await pendingSave();
+  if (!location.hash.startsWith('#/liste')) retourListe = location.hash || '#/';
   clearURLs();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   try {
     if (parts[0] === 'audit' && parts[1]) await renderAuditSection(parts[1], parts[2], parts[3]);
     else if (parts[0] === 'socle') await renderSocle();
+    else if (parts[0] === 'liste') await renderListe();
     else await renderHome();
   } catch (err) {
     console.error(err);
@@ -98,6 +102,7 @@ async function renderHome() {
 
   view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list,
     h('a', { class: 'card socle-link', href: '#/socle' }, h('strong', { text: 'Socle commun de critères ›' }), h('span', { class: 'muted', text: 'Les critères de base de chaque nouvel audit' })),
+    h('a', { class: 'card socle-link', href: '#/liste' }, h('strong', { text: 'Ma liste de critères ›' }), h('span', { class: 'muted', text: 'Tous les critères dans lesquels choisir pour le socle et pour chaque crèche' })),
     await settingsCard(), tools);
 }
 
@@ -206,7 +211,7 @@ async function renderAuditSection(id, section, detail) {
   if (!section) view.replaceChildren(await renderMenu(audit));
   else if (section === 'infos' || section === 'fiche') page(renderFiche(audit, markDirty));
   else if (section === 'protocoles') page(renderProtocoles(audit, persist));
-  else if (section === 'criteres') { setBack('Évaluation', `${menu}/evaluation`); page(renderCriteres(audit, markDirty)); }
+  else if (section === 'criteres') { setBack('Évaluation', `${menu}/evaluation`); page(renderCriteres(audit, await loadListe(), markDirty)); }
   else if (section === 'quiz') {
     const liste = await loadQuiz();
     const quiz = liste.find((q) => q.id === detail);
@@ -351,7 +356,7 @@ function renderQuiz(quiz) {
 }
 
 // ---------- Critères : grille de l'audit et socle commun ----------
-function renderCriteres(audit, markDirty) {
+function renderCriteres(audit, liste, markDirty) {
   const resume = h('p', { class: 'muted ecarts' });
   const peindre = () => {
     const e = ecarts(audit.grille);
@@ -362,13 +367,13 @@ function renderCriteres(audit, markDirty) {
     h('h2', { class: 'section', text: 'Critères de cette crèche' }),
     h('p', { class: 'muted', text: 'Ces changements ne concernent que cet audit. Le socle commun et les autres crèches ne bougent pas.' }),
     resume,
-    editeurGrille(audit.grille, { estSocle: false, reponses: audit.reponses, onChange: () => { peindre(); markDirty(); } }));
+    editeurGrille(audit.grille, { estSocle: false, liste, reponses: audit.reponses, onChange: () => { peindre(); markDirty(); } }));
 }
 
 async function renderSocle() {
   setBack('Audits', '#/');
   titleEl.textContent = 'Socle commun de critères';
-  const socle = await loadSocle();
+  const [socle, liste] = await Promise.all([loadSocle(), loadListe()]);
   const status = h('span', { class: 'save-status muted', text: 'Enregistré' });
   const persist = async () => { pendingSave = null; await saveSocle(socle); status.textContent = 'Enregistré'; };
   const saveSoon = debounce(persist, 400);
@@ -395,7 +400,7 @@ async function renderSocle() {
   view.replaceChildren(h('div', { class: 'section-page' },
     h('div', { class: 'status-line' }, status),
     h('p', { class: 'muted', text: 'Chaque nouvel audit part de cette liste, que vous adaptez ensuite à la crèche. Les audits déjà créés ne changent pas.' }),
-    editeurGrille(socle, { estSocle: true, onChange }),
+    editeurGrille(socle, { estSocle: true, liste, onChange }),
     h('div', { class: 'card row-actions' },
       h('button', { type: 'button', text: 'Exporter le socle', onclick: async () => {
         const r = await shareOrDownload('socle-criteres.json', new Blob([JSON.stringify({ format: 'socle-eaje', version: 1, socle })], { type: 'application/json' }));
@@ -408,6 +413,100 @@ async function renderSocle() {
         await resetSocle();
         route();
       } }))));
+}
+
+// ---------- Ma liste de critères ----------
+async function renderListe() {
+  setBack('Retour', retourListe);
+  titleEl.textContent = 'Ma liste de critères';
+  const [liste, socle] = await Promise.all([loadListe(), loadSocle()]);
+  const { axes } = socle;
+  const compte = h('p', { class: 'muted liste-compte' });
+  const lignes = h('div', { class: 'card proto-list' });
+  const recherche = h('input', { type: 'search', placeholder: 'Rechercher un mot', 'aria-label': 'Rechercher', oninput: () => peindre() });
+  const filtre = selectAxe(axes, '', { 'aria-label': 'Filtrer par axe', onchange: () => peindre() }, true);
+  const nomAxe = (id) => { const a = axes.find((x) => x.id === id); return a ? `${a.numero}. ${a.titre}` : 'Autre axe'; };
+
+  const formulaire = (c, onFini) => {
+    const axe = selectAxe(axes, c?.axeId ?? (filtre.value || axes[0].id));
+    const libelle = h('textarea', { rows: 2, required: true, maxlength: String(MAX_TEXTE), value: c?.libelle ?? '' });
+    const indicateurs = h('textarea', { rows: 2, maxlength: String(MAX_TEXTE), value: c?.indicateurs ?? '', placeholder: 'Ce qui s’observe concrètement sur le terrain' });
+    return h('form', { class: 'form-grid liste-form', onsubmit: async (e) => {
+      e.preventDefault();
+      const v = { axeId: axe.value, libelle: libelle.value.trim(), indicateurs: indicateurs.value.trim() };
+      if (!v.libelle) return;
+      if (existe(liste, v.libelle, c)) { alert('Ce critère est déjà dans votre liste.'); return; }
+      if (c) Object.assign(c, v); else ajouterALaListe(liste, [v]);
+      await saveListe(liste);
+      toast(c ? 'Critère modifié' : 'Critère ajouté à la liste');
+      libelle.value = ''; indicateurs.value = '';
+      onFini();
+    } }, h('label', {}, 'Axe', axe), h('label', {}, 'Critère', libelle), h('label', {}, 'Observation / indicateur (facultatif)', indicateurs),
+      h('div', { class: 'row-actions' }, h('button', { type: 'submit', class: 'primary', text: c ? 'Enregistrer' : '+ Ajouter à ma liste' }),
+        c ? h('button', { type: 'button', text: 'Annuler', onclick: onFini }) : null));
+  };
+
+  const ligne = (c) => {
+    const row = h('div', { class: 'proto-row' },
+      h('div', { class: 'proto-title liste-texte' }, h('strong', { text: c.libelle }),
+        c.indicateurs ? h('span', { class: 'small', text: c.indicateurs }) : null,
+        h('span', { class: 'muted small', text: nomAxe(c.axeId) })),
+      h('div', { class: 'row-actions' },
+        h('button', { type: 'button', text: 'Modifier', onclick: () => row.replaceChildren(formulaire(c, peindre)) }),
+        h('button', { type: 'button', class: 'danger', text: 'Supprimer', onclick: async () => {
+          if (!confirm('Supprimer ce critère de votre liste ? Il reste dans le socle et les audits où il est déjà utilisé.')) return;
+          liste.splice(liste.indexOf(c), 1);
+          await saveListe(liste);
+          peindre();
+        } })));
+    return row;
+  };
+
+  function peindre() {
+    const vus = rechercher(liste, recherche.value, filtre.value);
+    compte.textContent = vus.length === liste.length ? `${liste.length} critère(s) dans la liste` : `${vus.length} sur ${liste.length} critère(s)`;
+    lignes.replaceChildren(...(vus.length ? vus.map(ligne) : [h('p', { class: 'muted', text: liste.length ? 'Aucun critère ne correspond.' : 'La liste est vide pour le moment.' })]));
+  }
+
+  const axeLot = selectAxe(axes, axes[0].id);
+  const lot = h('textarea', { rows: 6, required: true, placeholder: 'Un critère par ligne\nCritère | ce qui s’observe' });
+  const formLot = h('form', { class: 'form-grid', id: 'liste-lot', onsubmit: async (e) => {
+    e.preventDefault();
+    const lus = lireLignes(lot.value, axeLot.value);
+    const n = ajouterALaListe(liste, lus);
+    await saveListe(liste);
+    lot.value = '';
+    toast(`${n} critère(s) ajouté(s)` + (n < lus.length ? `, ${lus.length - n} déjà présent(s)` : ''));
+    peindre();
+  } }, h('label', {}, 'Axe', axeLot), h('label', {}, 'Un critère par ligne. Pour préciser ce qui s’observe, ajoutez-le après une barre « | ».', lot),
+    h('button', { type: 'submit', class: 'primary', text: 'Ajouter ces critères' }));
+
+  const importInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const n = ajouterALaListe(liste, validerListe(JSON.parse(await f.text())));
+      await saveListe(liste);
+      toast(`${n} critère(s) importé(s)`);
+      peindre();
+    } catch (err) {
+      alert('Import impossible : ' + err.message);
+    }
+  } });
+
+  peindre();
+  view.replaceChildren(h('div', { class: 'section-page' },
+    h('p', { class: 'muted', text: 'Composez ici votre liste. Vous y choisirez ensuite les critères du socle commun et de chaque crèche. Modifier la liste ne change pas les audits existants.' }),
+    h('details', { class: 'card edit-axe', id: 'liste-ajout', open: !liste.length }, h('summary', {}, h('strong', { text: 'Ajouter un critère' })), formulaire(null, peindre)),
+    h('details', { class: 'card edit-axe', id: 'liste-plusieurs' }, h('summary', {}, h('strong', { text: 'Ajouter plusieurs critères d’un coup' })), formLot),
+    h('div', { class: 'row' }, h('label', {}, recherche), h('label', {}, filtre)),
+    compte, lignes,
+    h('div', { class: 'card row-actions' },
+      h('button', { type: 'button', text: 'Exporter la liste', onclick: async () => {
+        const r = await shareOrDownload('liste-criteres.json', new Blob([JSON.stringify({ format: 'criteres-eaje', version: 1, criteres: liste })], { type: 'application/json' }));
+        if (r === 'downloaded') toast('Export prêt');
+      } }),
+      h('button', { type: 'button', text: 'Importer une liste (.json)', onclick: () => importInput.click() }), importInput)));
 }
 
 // ---------- Évaluation globale : axes, synthèse, rapport ----------

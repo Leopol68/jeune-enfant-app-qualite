@@ -31,9 +31,9 @@ export function ecarts(grille) {
 const retiresDe = (grille, axe) => (grille.retires || []).filter((r) => r.axeId === axe.id);
 
 // Un numéro retiré n'est jamais réattribué : ses notes et photos restent liées à lui.
-export function ajouterCritere(grille, axe, libelle, indicateurs) {
+export function ajouterCritere(grille, axe, { id: listeId, libelle, indicateurs }) {
   const nums = [...axe.criteres, ...retiresDe(grille, axe).map((r) => r.critere)].map((c) => Number(c.id.split('.').pop()) || 0);
-  axe.criteres.push({ id: `${axe.id}.${Math.max(0, ...nums) + 1}`, libelle, indicateurs, ajoute: true });
+  axe.criteres.push({ id: `${axe.id}.${Math.max(0, ...nums) + 1}`, libelle, indicateurs, ajoute: true, listeId });
 }
 
 export function modifierCritere(c, champ, valeur) {

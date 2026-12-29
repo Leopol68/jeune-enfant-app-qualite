@@ -1,9 +1,10 @@
-// Génération du rapport d'audit en PDF, entièrement sur l'appareil (hors ligne).
+// Génération des PDF (rapport d'audit, protocoles), entièrement sur l'appareil (hors ligne).
 import { db } from './db.js';
 import { blobToDataURL } from './photos.js';
 import { axesActifs, ecarts } from './grille.js';
 import { progress, axeStats, scaleMax, fmtNote, globalStats } from './stats.js';
 import { fmtDate } from './util.js';
+import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
 
 const COLORS = { 1: '#d4622a', 2: '#eea040', 3: '#6fa863', 4: '#2f6f62', NE: '#8a8f8d', none: '#b9b5ac' };
 const BG = { 1: '#fbe6da', 2: '#fdf0dd', 3: '#e8f2e1', 4: '#dcebe6', NE: '#eeeeec', none: '#f3f1ec' };
@@ -37,8 +38,19 @@ export async function buildReport(auditId) {
   for (const p of photos) photoData.set(p.id, { ...p, dataURL: await blobToDataURL(p.blob) });
   const doc = docDefinition(audit, [...photoData.values()], settings);
   const blob = await new Promise((res) => pdfMake.createPdf(doc).getBlob(res));
+  return { blob, filename: nomFichier('Rapport-audit', audit) };
+}
+
+// PDF autonome : les protocoles de la crèche et leur statut.
+export async function buildProtocoles(auditId) {
+  const [pdfMake, audit, settings] = await Promise.all([loadPdfMake(), db.getAudit(auditId), loadSettings()]);
+  const blob = await new Promise((res) => pdfMake.createPdf(protocolesDefinition(audit, settings)).getBlob(res));
+  return { blob, filename: nomFichier('Protocoles', audit) };
+}
+
+function nomFichier(prefixe, audit) {
   const nom = (audit.fiche.nom_eaje || 'audit').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-  return { blob, filename: `Rapport-audit-${nom}-${audit.dateAudit}.pdf` };
+  return `${prefixe}-${nom}-${audit.dateAudit}.pdf`;
 }
 
 export async function loadSettings() {
@@ -179,12 +191,54 @@ function docDefinition(audit, photos, settings) {
     info: { title: `Rapport d'audit - ${nom}`, author: settings.consultante || undefined },
     defaultStyle: { font: 'Roboto', fontSize: 10.5, color: TEXTE, lineHeight: 1.25 },
     content: content.filter(Boolean),
-    footer: (page, pages) => page === 1 ? null : {
-      columns: [
-        { text: `${nom} · ${fmtDate(audit.dateAudit)}`, fontSize: 8, color: MUTED },
-        { text: `${page} / ${pages}`, alignment: 'right', fontSize: 8, color: MUTED },
-      ], margin: [50, 20, 50, 0],
-    },
+    footer: (page, pages) => page === 1 ? null : piedDePage(nom, audit, page, pages),
+  };
+}
+
+const piedDePage = (nom, audit, page, pages) => ({
+  columns: [
+    { text: `${nom} · ${fmtDate(audit.dateAudit)}`, fontSize: 8, color: MUTED },
+    { text: `${page} / ${pages}`, alignment: 'right', fontSize: 8, color: MUTED },
+  ], margin: [50, 20, 50, 0],
+});
+
+const COULEUR_STATUT = { applique: COLORS[4], connu: COLORS[2], non_connu: COLORS[1] };
+
+function protocolesDefinition(audit, settings) {
+  const rep = audit.protocoles || {};
+  const p = protocolesProgress(audit);
+  const nom = audit.fiche.nom_eaje || 'Établissement';
+  const auteur = [settings.consultante, settings.structure].filter(Boolean).join(', ');
+  const statut = (id) => {
+    const s = STATUTS.find((x) => x.v === rep[id]);
+    return { text: s?.label ?? 'Non renseigné', bold: !!s, fontSize: 9, color: !s ? MUTED : s.v === 'connu' ? '#3b2b00' : '#ffffff', fillColor: s ? COULEUR_STATUT[s.v] : BG.none, alignment: 'center' };
+  };
+  const compteur = (n, label, color) => ({ stack: [{ text: String(n), fontSize: 18, bold: true, color }, { text: label, fontSize: 9, color: MUTED }] });
+  const entete = { stack: [
+    { text: 'Protocoles', fontSize: 20, bold: true, color: VERT },
+    { text: nom, fontSize: 13, bold: true },
+    { text: [`Audit du ${fmtDate(audit.dateAudit)}`, auteur && `Réalisé par ${auteur}`].filter(Boolean).join(' · '), fontSize: 9, color: MUTED },
+  ] };
+  return {
+    pageSize: 'A4',
+    pageMargins: [50, 40, 50, 45],
+    info: { title: `Protocoles - ${nom}`, author: settings.consultante || undefined },
+    defaultStyle: { font: 'Roboto', fontSize: 10, color: TEXTE, lineHeight: 1.1 },
+    content: [
+      { columns: settings.logo ? [entete, { width: 'auto', image: settings.logo, fit: [120, 50] }] : [entete], columnGap: 12, margin: [0, 0, 0, 10] },
+      { columns: [
+        ...STATUTS.map((s) => compteur(p.parStatut[s.v], s.label, COULEUR_STATUT[s.v])),
+        compteur(p.total - p.done, 'Non renseigné', MUTED),
+      ], margin: [0, 0, 0, 6] },
+      ...GROUPES.map((g) => ({
+        table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ['*', 85], body: [
+          [{ text: g.titre, fontSize: 12, bold: true, color: VERT }, { ...th('Statut'), alignment: 'center' }],
+          ...g.protocoles.map((x) => [{ text: `${Number(x.id.slice(1))}. ${x.titre}` }, statut(x.id)]),
+        ] },
+        layout: { ...lightLines(), paddingTop: () => 3.5, paddingBottom: () => 3.5 }, margin: [0, 6, 0, 0],
+      })),
+    ],
+    footer: (page, pages) => piedDePage(nom, audit, page, pages),
   };
 }
 

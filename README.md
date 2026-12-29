@@ -21,6 +21,7 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 - Le contenu des quiz n'est **pas** dans ce dépôt public : il s'importe une fois sur l'iPad (écran « Quiz », fichier JSON au format `quiz-eaje`). Les liens Kahoot se saisissent sur le même écran ou viennent du fichier (champ `kahoot`).
 - Les photos sont réduites à 1600 px (JPEG) dès la prise de vue.
 - Rapport PDF généré sur l'iPad, hors ligne (onglet « Rapport PDF » d'un audit), avec [pdfmake](https://github.com/bpampuch/pdfmake) 0.2.23 (licence MIT, copié dans `web/vendor/pdfmake/`). Logo et nom de la consultante : « Paramètres du rapport » sur l'accueil.
+- PDF des protocoles : bouton sur l'écran « Protocoles » d'un audit. Liste des protocoles avec leur statut, générée hors ligne.
 - Sauvegarde : bouton « Exporter » (fichier `.json` avec photos), à ranger dans Fichiers ou iCloud Drive. « Importer » le restaure.
 
 ## Développement

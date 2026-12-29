@@ -1,9 +1,10 @@
 // Éditeur de critères, commun au socle et à la grille d'un audit.
 import { h } from './util.js';
+import { choisirCriteres } from './biblio.js';
 import { MAX_CRITERES, MAX_TEXTE, ajouterAxe, ajouterCritere, modifierCritere, remettreCritere, retirerCritere } from './grille.js';
 
-// options : estSocle, onChange() à chaque modification, reponses (notes de l'audit).
-export function editeurGrille(grille, { estSocle, onChange, reponses = {} }) {
+// options : estSocle, liste (critères proposés à l'ajout), onChange() à chaque modification, reponses (notes de l'audit).
+export function editeurGrille(grille, { estSocle, liste, onChange, reponses = {} }) {
   const change = () => { grille.adapte = true; onChange(); };
   const axes = h('div', {});
   const peindre = () => axes.replaceChildren(...grille.axes.map((a, i) => carteAxe(a, i === 0)));
@@ -33,7 +34,7 @@ export function editeurGrille(grille, { estSocle, onChange, reponses = {} }) {
         champTexte('Titre de l’axe', axe.titre, true, (v) => { axe.titre = v; entete(); }),
         ...axe.criteres.map(ligneCritere),
         axe.criteres.length ? null : h('p', { class: 'muted', text: 'Axe sans critère : il n’apparaît ni dans l’évaluation ni dans le rapport.' }),
-        axe.criteres.length < MAX_CRITERES ? formAjout() : h('p', { class: 'muted', text: `Maximum de ${MAX_CRITERES} critères par axe atteint.` }),
+        axe.criteres.length < MAX_CRITERES ? boutonAjout() : h('p', { class: 'muted', text: `Maximum de ${MAX_CRITERES} critères par axe atteint.` }),
         retraits.length ? h('div', { class: 'edit-retires' }, h('h4', { text: 'Critères retirés' }), retraits.map((r) =>
           h('div', { class: 'proto-row' }, h('span', { class: 'proto-title muted', text: `${r.critere.id} ${r.critere.libelle}` }),
             h('button', { type: 'button', text: 'Remettre', onclick: () => { remettreCritere(grille, r); change(); peindreCorps(); } })))) : null,
@@ -56,17 +57,10 @@ export function editeurGrille(grille, { estSocle, onChange, reponses = {} }) {
         champTexte('Observation / indicateur', c.indicateurs, false, (v) => { modifierCritere(c, 'indicateurs', v); peindreTag(); }));
     };
 
-    const formAjout = () => {
-      const libelle = h('textarea', { rows: 2, required: true, maxlength: String(MAX_TEXTE), placeholder: 'Ex. : Les transmissions du soir sont individualisées' });
-      const indicateurs = h('textarea', { rows: 2, maxlength: String(MAX_TEXTE), placeholder: 'Ce qui s’observe concrètement sur le terrain' });
-      return h('form', { class: 'edit-ajout form-grid', onsubmit: (e) => {
-        e.preventDefault();
-        if (!libelle.value.trim()) return;
-        ajouterCritere(grille, axe, libelle.value.trim(), indicateurs.value.trim());
-        change(); peindreCorps();
-      } }, h('label', {}, 'Nouveau critère', libelle), h('label', {}, 'Observation / indicateur', indicateurs),
-        h('button', { type: 'submit', class: 'primary', text: '+ Ajouter ce critère' }));
-    };
+    const boutonAjout = () => h('button', { type: 'button', class: 'primary edit-ajout', text: '+ Choisir dans ma liste', onclick: () => choisirCriteres({
+      liste, grille, axe, places: MAX_CRITERES - axe.criteres.length,
+      onChoix: (choisis) => { choisis.forEach((c) => ajouterCritere(grille, axe, c)); change(); peindreCorps(); },
+    }) });
 
     peindreCorps();
     carte.append(h('summary', {}, nom, ' ', compte), corps);

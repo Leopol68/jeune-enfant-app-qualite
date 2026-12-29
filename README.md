@@ -14,6 +14,7 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 - Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Rien n'est envoyé sur Internet.
 - L'application fonctionne sans réseau une fois ouverte une première fois (service worker).
 - Socle commun de critères : modifiable sur l'accueil (enregistré sur l'iPad, exportable). Sans modification, c'est la grille CNAF fournie.
+- « Ma liste de critères » (accueil) : liste composée par la consultante, exportable. Au départ, 132 critères reformulés d'après le référentiel national 2025 (`web/data/liste-criteres-v1.json`, fiche d'origine dans `source`). Ajouter un critère au socle ou à un audit, c'est le choisir dans cette liste ; il y est copié.
 - Chaque audit part d'une copie du socle, ou des critères d'un audit précédent, puis s'adapte à la crèche (« Adapter les critères » dans l'évaluation). Modifier le socle ne change pas les audits existants. Un critère retiré garde sa note, qui ne compte plus.
 - Chaque audit s'ouvre sur un sous-menu : Protocoles, Évaluation globale (grille, synthèse, rapport), Infos générales, Quiz.
 - Liste des protocoles (également celle des quiz) : `web/js/protocoles.js`.

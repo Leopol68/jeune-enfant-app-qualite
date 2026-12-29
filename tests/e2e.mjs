@@ -154,10 +154,56 @@ ok(iaBody && !JSON.stringify(iaBody).includes('Petits Pas') && !JSON.stringify(i
 await page.screenshot({ path: join(OUT, 's7-rapport.png') });
 iaServer.close();
 
+// critères adaptables : par crèche, puis socle commun
+const audits = () => page.evaluate(async () => { const { db } = await import('./js/db.js'); return db.listAudits(); });
+await page.goto(B); await page.waitForSelector('.audit-row'); await ouvrir('Petits Pas');
+await page.click('a:has-text("Adapter les critères")'); await page.waitForSelector('#edit-A1');
+await page.fill('#edit-A1 .edit-ajout textarea >> nth=0', 'Transmissions du soir individualisées'); await page.click('#edit-A1 .edit-ajout button');
+await page.waitForSelector('#edit-A1\\.5');
+await page.fill('#edit-A1\\.1 textarea >> nth=0', 'Accueil individualisé du matin');
+await page.click('#edit-A1\\.3 button:has-text("Retirer")'); // noté 2
+await page.screenshot({ path: join(OUT, 's8-criteres.png') });
+ok((await page.textContent('.ecarts')).includes('1 ajouté(s), 1 modifié(s), 1 retiré(s)'), 'écarts au socle affichés');
+await page.fill('#edit-A1\\.2 textarea >> nth=1', 'Frappe de dernière seconde'); await page.click('#btn-back'); // sans attendre l'enregistrement
+await page.waitForSelector('#A1\\.5');
+ok((await page.textContent('#A1\\.2')).includes('Frappe de dernière seconde'), 'modification non perdue en changeant d’écran');
+ok(await page.locator('#A1\\.3').count() === 0 && (await page.textContent('#A1\\.1 h3')) === 'Accueil individualisé du matin', 'évaluation suit les critères adaptés');
+await page.click('#A1\\.5 .lvl-4'); await page.waitForTimeout(200);
+await page.click('a.tab:has-text("Synthèse")'); await page.waitForSelector('.axe-synth');
+ok((await page.textContent('.axe-synth >> nth=0')).includes('3,7 /4'), 'critère retiré exclu de la moyenne, ajouté inclus'); // 3, 4, 4
+ok((await page.textContent('.synth-head .score')).includes('3,1'), 'note globale sans le critère retiré'); // 3 4 4 2 2 4 3 → 22/7 (3,0 si le critère retiré comptait)
+await page.click('a.tab:has-text("Rapport PDF")');
+const [pdf2] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('button:has-text("Générer le rapport PDF")')]);
+await pdf2.saveAs(join(OUT, 'rapport-adapte.pdf'));
+await accueil(); await page.click('.socle-link'); await page.waitForSelector('#edit-A1');
+ok(!(await page.inputValue('#edit-A1\\.1 textarea')).includes('du matin') && await page.locator('#edit-A1\\.5').count() === 0, 'socle non touché par la crèche');
+await page.fill('#edit-A1 .edit-ajout textarea >> nth=0', 'Critère du socle'); await page.click('#edit-A1 .edit-ajout button');
+await page.fill('#ajout-axe input', 'Handicap et inclusion'); await page.click('#ajout-axe button'); await page.waitForSelector('#edit-A7');
+await page.fill('#edit-A7 .edit-ajout textarea >> nth=0', 'Accueil inclusif'); await page.click('#edit-A7 .edit-ajout button');
+const [sx] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Exporter le socle")')]);
+await sx.saveAs(join(OUT, 'socle.json'));
+await accueil(); await page.fill('#new-name', 'Crèche du socle'); await page.click('button[type=submit]'); await page.waitForSelector('.menu-tile');
+await accueil();
+await page.fill('#new-name', 'Petits Pas suivi'); const val = await page.locator('#new-depart option:has-text("Petits Pas")').getAttribute('value');
+await page.selectOption('#new-depart', val); await page.click('button[type=submit]'); await page.waitForSelector('.menu-tile');
+const as = Object.fromEntries((await audits()).map((a) => [a.fiche.nom_eaje, a]));
+const lib = (n) => as[n].grille.axes[0].criteres.map((c) => c.id + (c.ajoute ? '+' : '') + (c.origine ? '~' : '')).join(' ');
+ok(as['Crèche du socle'].grille.axes.length === 7 && lib('Crèche du socle') === 'A1.1 A1.2 A1.3 A1.4 A1.5', 'nouvel audit part du socle modifié');
+ok(lib('Petits Pas suivi') === 'A1.1~ A1.2~ A1.4 A1.5+' && !Object.keys(as['Petits Pas suivi'].reponses).length, 'nouvel audit part des critères d’un autre, sans ses notes');
+ok(as['Crèche Les Petits Pas'].grille.axes.length === 6, 'audit existant inchangé par le socle');
+await accueil(); await ouvrir('Petits Pas suivi'); await page.click('a:has-text("Adapter les critères")'); await page.waitForSelector('#edit-A1');
+await page.click('#edit-A1 button:has-text("Remettre")'); ok(await page.locator('#edit-A1 .edit-critere >> nth=2').getAttribute('id') === 'edit-A1.3', 'critère remis à sa place');
+await accueil(); await page.click('.socle-link'); await page.waitForSelector('#edit-A7');
+await page.click('button:has-text("Revenir à la grille")'); await page.waitForFunction(() => !document.querySelector('#edit-A7'));
+await page.setInputFiles('.section-page input[type=file]', join(OUT, 'export.json')); await page.waitForTimeout(300);
+ok(await page.locator('#edit-A7').count() === 0, 'mauvais fichier de socle refusé');
+await page.setInputFiles('.section-page input[type=file]', join(OUT, 'socle.json')); await page.waitForSelector('#edit-A7');
+ok(true, 'socle réimporté');
+
 // portrait
 await page.setViewportSize({ width: 820, height: 1180 });
 await page.goto(B); await page.waitForSelector('.audit-row');
-await ouvrir('Petits Pas'); await page.click('a.tab:has-text("1. Accueil")'); await page.waitForSelector('#A1\\.1 .thumb');
+await ouvrir('Crèche Les Petits Pas'); await page.click('a.tab:has-text("1. Accueil")'); await page.waitForSelector('#A1\\.1 .thumb');
 await page.screenshot({ path: join(OUT, 's6-axe1-portrait.png') });
 console.log('errors', JSON.stringify(errors));
 await browser.close();

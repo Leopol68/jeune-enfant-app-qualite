@@ -13,7 +13,8 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 
 - Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Rien n'est envoyé sur Internet.
 - L'application fonctionne sans réseau une fois ouverte une première fois (service worker).
-- Chaque audit garde une copie de la grille utilisée : une nouvelle version de la grille ne modifie pas les audits passés.
+- Socle commun de critères : modifiable sur l'accueil (enregistré sur l'iPad, exportable). Sans modification, c'est la grille CNAF fournie.
+- Chaque audit part d'une copie du socle, ou des critères d'un audit précédent, puis s'adapte à la crèche (« Adapter les critères » dans l'évaluation). Modifier le socle ne change pas les audits existants. Un critère retiré garde sa note, qui ne compte plus.
 - Chaque audit s'ouvre sur un sous-menu : Protocoles, Évaluation globale (grille, synthèse, rapport), Infos générales, Quiz.
 - Liste des protocoles (également celle des quiz) : `web/js/protocoles.js`.
 - Le contenu des quiz n'est **pas** dans ce dépôt public : il s'importe une fois sur l'iPad (écran « Quiz », fichier JSON au format `quiz-eaje`). Les liens Kahoot se saisissent sur le même écran ou viennent du fichier (champ `kahoot`).

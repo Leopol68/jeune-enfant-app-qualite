@@ -5,6 +5,8 @@ export function progress(audit) {
   return { done, total: all.length };
 }
 
+export const pourcent = (p) => (p.total ? (100 * p.done) / p.total : 0);
+
 export function axeStats(audit, axe) {
   const notes = axe.criteres.map((c) => audit.reponses[c.id]?.niveau).filter((n) => typeof n === 'number');
   const ne = axe.criteres.filter((c) => audit.reponses[c.id]?.niveau === 'NE').length;
@@ -19,7 +21,8 @@ export const fmtNote = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','
 export const levelClass = (n) => (n == null ? 'c-none' : `c-${Math.min(4, Math.max(1, Math.round(n)))}`);
 
 export function globalStats(audit) {
-  const notes = Object.values(audit.reponses).map((r) => r.niveau).filter((n) => typeof n === 'number');
+  // Seulement les critères de la grille : un critère retiré garde sa réponse mais ne compte plus.
+  const notes = audit.grille.axes.flatMap((a) => a.criteres).map((c) => audit.reponses[c.id]?.niveau).filter((n) => typeof n === 'number');
   return { moyenne: notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null, notes: notes.length };
 }
 

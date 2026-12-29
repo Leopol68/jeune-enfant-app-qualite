@@ -23,6 +23,7 @@ export function h(tag, props = {}, ...children) {
 export function debounce(fn, ms) {
   let t;
   const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  d.cancel = () => clearTimeout(t);
   d.flush = (...a) => { clearTimeout(t); fn(...a); };
   return d;
 }

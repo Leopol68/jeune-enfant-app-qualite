@@ -2,15 +2,19 @@ import { db, requestPersistence, storageEstimate } from './db.js';
 import { compressImage, blobToDataURL, dataURLToBlob } from './photos.js';
 import { h, uid, debounce, fmtDate, fmtBytes, shareOrDownload } from './util.js';
 import { buildReport, loadSettings } from './report.js';
-import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats } from './stats.js';
+import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats, pourcent } from './stats.js';
 import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
+import { axesActifs, depuisSocle, ecarts, loadSocle, resetSocle, saveSocle, validerSocle } from './grille.js';
+import { editeurGrille } from './editeur.js';
 import { loadQuiz, importQuiz, saveLienKahoot } from './quiz.js';
 
-const GRILLE_URL = 'data/grille-cnaf-v1.json';
 const view = document.getElementById('view');
 const titleEl = document.getElementById('title');
 const backBtn = document.getElementById('btn-back');
 let objectURLs = [];
+// Enregistrement en attente : à terminer avant de relire l'audit, sinon la dernière frappe serait perdue.
+let pendingSave = null;
+window.addEventListener('pagehide', () => { if (pendingSave) pendingSave(); });
 
 // ---------- Démarrage ----------
 if ('serviceWorker' in navigator) {
@@ -43,10 +47,12 @@ function clearURLs() { objectURLs.forEach(URL.revokeObjectURL); objectURLs = [];
 function objURL(blob) { const u = URL.createObjectURL(blob); objectURLs.push(u); return u; }
 
 async function route() {
+  if (pendingSave) await pendingSave();
   clearURLs();
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   try {
     if (parts[0] === 'audit' && parts[1]) await renderAuditSection(parts[1], parts[2], parts[3]);
+    else if (parts[0] === 'socle') await renderSocle();
     else await renderHome();
   } catch (err) {
     console.error(err);
@@ -63,15 +69,19 @@ async function renderHome() {
 
   const nameInput = h('input', { type: 'text', placeholder: 'Nom de la crèche', required: true, id: 'new-name' });
   const dateInput = h('input', { type: 'date', value: new Date().toISOString().slice(0, 10), required: true, id: 'new-date' });
+  const departInput = h('select', { id: 'new-depart' },
+    h('option', { value: '', text: 'Socle commun' }),
+    audits.map((a) => h('option', { value: a.id, text: `Critères de ${a.fiche.nom_eaje || 'Sans nom'} (${fmtDate(a.dateAudit)})` })));
   const form = h('form', { class: 'card new-audit', onsubmit: async (e) => {
     e.preventDefault();
-    const a = await createAudit(nameInput.value.trim(), dateInput.value);
+    const a = await createAudit(nameInput.value.trim(), dateInput.value, departInput.value);
     location.hash = `#/audit/${a.id}`;
   } },
     h('h2', { text: 'Nouvel audit' }),
     h('div', { class: 'row' },
       h('label', {}, 'Crèche', nameInput),
       h('label', {}, "Date d'audit", dateInput),
+      h('label', {}, 'Critères de départ', departInput),
       h('button', { type: 'submit', class: 'primary', text: 'Créer' })));
 
   const list = h('div', { class: 'audit-list' },
@@ -86,7 +96,9 @@ async function renderHome() {
     importInput,
     est ? h('p', { class: 'muted small', text: `Espace utilisé : ${fmtBytes(est.usage || 0)}${est.quota ? ' sur ' + fmtBytes(est.quota) : ''}` }) : null);
 
-  view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list, await settingsCard(), tools);
+  view.replaceChildren(form, h('h2', { class: 'section', text: 'Mes audits' }), list,
+    h('a', { class: 'card socle-link', href: '#/socle' }, h('strong', { text: 'Socle commun de critères ›' }), h('span', { class: 'muted', text: 'Les critères de base de chaque nouvel audit' })),
+    await settingsCard(), tools);
 }
 
 function auditRow(a) {
@@ -96,7 +108,7 @@ function auditRow(a) {
     h('a', { href: `#/audit/${a.id}`, class: 'audit-link' },
       h('strong', { text: nom }),
       h('span', { class: 'muted', text: `${fmtDate(a.dateAudit)} · ${p.done}/${p.total} critères` }),
-      h('div', { class: 'bar' }, h('div', { style: `width:${(100 * p.done) / p.total}%` }))),
+      h('div', { class: 'bar' }, h('div', { style: `width:${pourcent(p)}%` }))),
     h('div', { class: 'row-actions' },
       h('button', { text: 'Exporter', onclick: () => exportAudit(a.id) }),
       h('button', { class: 'danger', text: 'Supprimer', onclick: async () => {
@@ -107,15 +119,16 @@ function auditRow(a) {
       } })));
 }
 
-async function createAudit(nom, date) {
-  const grille = await (await fetch(GRILLE_URL)).json();
+async function createAudit(nom, date, departId) {
+  const depart = departId ? await db.getAudit(departId) : null;
+  const grille = depart ? structuredClone(depart.grille) : depuisSocle(await loadSocle());
   const now = new Date().toISOString();
   const audit = {
     id: uid(),
     createdAt: now,
     updatedAt: now,
     dateAudit: date,
-    // Copie de la grille : un audit garde la version utilisée même si la grille évolue.
+    // Copie de la grille : un audit garde ses critères même si le socle évolue.
     grille,
     fiche: Object.fromEntries(grille.fiche_etablissement.map((f) => [f.id, ''])),
     reponses: {},
@@ -176,25 +189,30 @@ async function renderAuditSection(id, section, detail) {
 
   const status = h('span', { class: 'save-status muted', text: 'Enregistré' });
   const persist = async () => {
+    pendingSave = null;
     audit.updatedAt = new Date().toISOString();
     await db.putAudit(audit);
     status.textContent = 'Enregistré';
   };
   const saveSoon = debounce(persist, 400);
-  const markDirty = () => { status.textContent = 'Enregistrement…'; saveSoon(); };
-  window.onpagehide = () => saveSoon.flush();
+  const markDirty = () => {
+    status.textContent = 'Enregistrement…';
+    pendingSave = () => { saveSoon.cancel(); return persist(); };
+    saveSoon();
+  };
   const ctx = { persist, saveSoon, markDirty };
   const page = (content) => view.replaceChildren(h('div', { class: 'section-page' }, h('div', { class: 'status-line' }, status), content));
 
   if (!section) view.replaceChildren(await renderMenu(audit));
   else if (section === 'infos' || section === 'fiche') page(renderFiche(audit, markDirty));
   else if (section === 'protocoles') page(renderProtocoles(audit, persist));
+  else if (section === 'criteres') { setBack('Évaluation', `${menu}/evaluation`); page(renderCriteres(audit, markDirty)); }
   else if (section === 'quiz') {
     const liste = await loadQuiz();
     const quiz = liste.find((q) => q.id === detail);
     if (quiz?.questions) { setBack('Quiz', `${menu}/quiz`); view.replaceChildren(renderQuiz(quiz)); }
     else view.replaceChildren(renderQuizListe(audit, liste));
-  } else await renderEvaluation(audit, section === 'evaluation' ? audit.grille.axes[0].id : section, status, ctx);
+  } else await renderEvaluation(audit, section === 'evaluation' ? axesActifs(audit.grille)[0]?.id ?? 'synthese' : section, status, ctx);
 }
 
 // ---------- Sous-menu d'un audit ----------
@@ -207,7 +225,7 @@ async function renderMenu(audit) {
   const kahoots = quiz.filter((q) => q.kahoot).length;
   const tuiles = [
     { section: 'protocoles', titre: 'Protocoles', texte: 'Connu, appliqué ou non connu par l’équipe', etat: `${protocoles.done}/${protocoles.total} renseignés`, part: protocoles.done / protocoles.total },
-    { section: 'evaluation', titre: 'Évaluation globale', texte: 'Notation par axe, synthèse et rapport PDF', etat: `${evaluation.done}/${evaluation.total} critères notés`, part: evaluation.done / evaluation.total },
+    { section: 'evaluation', titre: 'Évaluation globale', texte: 'Notation par axe, synthèse et rapport PDF', etat: `${evaluation.done}/${evaluation.total} critères notés`, part: pourcent(evaluation) / 100 },
     { section: 'infos', titre: 'Infos générales', texte: 'Fiche de la crèche', etat: `${remplis}/${fiche.length} champs remplis`, part: remplis / fiche.length },
     { section: 'quiz', titre: 'Quiz', texte: 'Quiz par protocole et liens Kahoot', etat: `${quiz.filter((q) => q.questions).length} quiz · ${kahoots} lien${kahoots > 1 ? 's' : ''} Kahoot` },
   ];
@@ -332,10 +350,71 @@ function renderQuiz(quiz) {
     h('div', { class: 'pager' }, h('span'), corriger, recommencer));
 }
 
+// ---------- Critères : grille de l'audit et socle commun ----------
+function renderCriteres(audit, markDirty) {
+  const resume = h('p', { class: 'muted ecarts' });
+  const peindre = () => {
+    const e = ecarts(audit.grille);
+    resume.textContent = `Par rapport au socle commun : ${e.ajoutes} ajouté(s), ${e.modifies} modifié(s), ${e.retires} retiré(s).`;
+  };
+  peindre();
+  return h('div', {},
+    h('h2', { class: 'section', text: 'Critères de cette crèche' }),
+    h('p', { class: 'muted', text: 'Ces changements ne concernent que cet audit. Le socle commun et les autres crèches ne bougent pas.' }),
+    resume,
+    editeurGrille(audit.grille, { estSocle: false, reponses: audit.reponses, onChange: () => { peindre(); markDirty(); } }));
+}
+
+async function renderSocle() {
+  setBack('Audits', '#/');
+  titleEl.textContent = 'Socle commun de critères';
+  const socle = await loadSocle();
+  const status = h('span', { class: 'save-status muted', text: 'Enregistré' });
+  const persist = async () => { pendingSave = null; await saveSocle(socle); status.textContent = 'Enregistré'; };
+  const saveSoon = debounce(persist, 400);
+  const onChange = () => {
+    status.textContent = 'Enregistrement…';
+    pendingSave = () => { saveSoon.cancel(); return persist(); };
+    saveSoon();
+  };
+
+  const importInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const nouveau = validerSocle(JSON.parse(await f.text()));
+      if (!confirm('Remplacer le socle commun actuel par ce fichier ?')) return;
+      if (pendingSave) await pendingSave();
+      await saveSocle(nouveau);
+      toast('Socle importé');
+      route();
+    } catch (err) {
+      alert('Import impossible : ' + err.message);
+    }
+  } });
+  view.replaceChildren(h('div', { class: 'section-page' },
+    h('div', { class: 'status-line' }, status),
+    h('p', { class: 'muted', text: 'Chaque nouvel audit part de cette liste, que vous adaptez ensuite à la crèche. Les audits déjà créés ne changent pas.' }),
+    editeurGrille(socle, { estSocle: true, onChange }),
+    h('div', { class: 'card row-actions' },
+      h('button', { type: 'button', text: 'Exporter le socle', onclick: async () => {
+        const r = await shareOrDownload('socle-criteres.json', new Blob([JSON.stringify({ format: 'socle-eaje', version: 1, socle })], { type: 'application/json' }));
+        if (r === 'downloaded') toast('Export prêt');
+      } }),
+      h('button', { type: 'button', text: 'Importer un socle (.json)', onclick: () => importInput.click() }), importInput,
+      h('button', { type: 'button', class: 'danger', text: 'Revenir à la grille CNAF d’origine', onclick: async () => {
+        if (!confirm('Effacer toutes vos modifications du socle commun ? Les audits existants ne changent pas.')) return;
+        if (pendingSave) await pendingSave();
+        await resetSocle();
+        route();
+      } }))));
+}
+
 // ---------- Évaluation globale : axes, synthèse, rapport ----------
 async function renderEvaluation(audit, tab, status, { persist, saveSoon, markDirty }) {
   const id = audit.id;
-  const tabs = [...audit.grille.axes.map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }, { id: 'rapport', label: 'Rapport PDF' }];
+  const tabs = [...axesActifs(audit.grille).map((a) => ({ id: a.id, label: `${a.numero}. ${a.titre}` })), { id: 'synthese', label: 'Synthèse' }, { id: 'rapport', label: 'Rapport PDF' }];
+  const adapter = h('a', { class: 'button adapt-link', href: `#/audit/${id}/criteres`, text: '✎ Adapter les critères' });
   const nav = h('nav', { class: 'tabs' }, tabs.map((t) => {
     const axe = audit.grille.axes.find((a) => a.id === t.id);
     let badge = null;
@@ -361,7 +440,7 @@ async function renderEvaluation(audit, tab, status, { persist, saveSoon, markDir
     idx > 0 ? h('a', { class: 'button', href: `#/audit/${id}/${tabs[idx - 1].id}`, text: '‹ Précédent' }) : h('span'),
     idx < tabs.length - 1 ? h('a', { class: 'button primary', href: `#/audit/${id}/${tabs[idx + 1].id}`, text: 'Suivant ›' }) : h('span'));
 
-  view.replaceChildren(h('div', { class: 'audit-layout' }, nav, h('section', { class: 'audit-main' }, h('div', { class: 'status-line' }, status), content, pager)));
+  view.replaceChildren(h('div', { class: 'audit-layout' }, nav, h('section', { class: 'audit-main' }, h('div', { class: 'eval-head' }, adapter, status), content, pager)));
 }
 
 function renderFiche(audit, markDirty) {
@@ -506,10 +585,10 @@ function renderSynthese(audit) {
     h('div', {}, h('div', { class: 'muted', text: 'Note globale' }), scorePill(g.moyenne, max, true)),
     h('div', { class: 'synth-meta' },
       h('p', { text: `${p.done} critères renseignés sur ${p.total}.` }),
-      h('div', { class: 'bar' }, h('div', { style: `width:${(100 * p.done) / p.total}%` })),
+      h('div', { class: 'bar' }, h('div', { style: `width:${pourcent(p)}%` })),
       legend));
 
-  const axes = audit.grille.axes.map((axe) => {
+  const axes = axesActifs(audit.grille).map((axe) => {
     const s = axeStats(audit, axe);
     const chips = axe.criteres.map((c) => {
       const n = audit.reponses[c.id]?.niveau;
@@ -636,7 +715,7 @@ function renderRapport(audit, markDirty, saveSoon) {
 // Envoie au service IA les notes et commentaires seulement : ni fiche établissement, ni photos.
 async function requestAiDraft(audit, st) {
   const payload = {
-    axes: audit.grille.axes.map((a) => ({
+    axes: axesActifs(audit.grille).map((a) => ({
       numero: a.numero, titre: a.titre,
       criteres: a.criteres.map((c) => ({
         id: c.id, libelle: c.libelle, indicateurs: c.indicateurs,

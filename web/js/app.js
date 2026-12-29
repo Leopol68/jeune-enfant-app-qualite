@@ -1,7 +1,7 @@
 import { db, requestPersistence, storageEstimate } from './db.js';
 import { compressImage, blobToDataURL, dataURLToBlob } from './photos.js';
 import { h, uid, debounce, fmtDate, fmtBytes, shareOrDownload } from './util.js';
-import { buildReport, loadSettings } from './report.js';
+import { buildProtocoles, buildReport, loadSettings } from './report.js';
 import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats, pourcent } from './stats.js';
 import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
 import { MAX_TEXTE, axesActifs, depuisSocle, ecarts, loadSocle, resetSocle, saveSocle, validerSocle } from './grille.js';
@@ -244,6 +244,24 @@ async function renderMenu(audit) {
         t.part == null ? null : h('div', { class: 'bar' }, h('div', { style: `width:${100 * t.part}%` }))))));
 }
 
+// Bouton qui génère un PDF sur l'appareil, puis ouvre le partage (ou le télécharge).
+function boutonPdf(libelle, succes, generer) {
+  const btn = h('button', { type: 'button', class: 'primary big-btn', text: libelle, onclick: async () => {
+    btn.disabled = true; btn.textContent = 'Génération en cours…';
+    try {
+      const { blob, filename } = await generer();
+      const r = await shareOrDownload(filename, blob);
+      if (r === 'downloaded') toast(succes);
+    } catch (err) {
+      console.error(err);
+      alert('Le PDF n’a pas pu être généré : ' + err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = libelle;
+    }
+  } });
+  return btn;
+}
+
 // ---------- Protocoles ----------
 function renderProtocoles(audit, persist) {
   const rep = (audit.protocoles ||= {});
@@ -257,6 +275,7 @@ function renderProtocoles(audit, persist) {
     h('h2', { class: 'section', text: 'Protocoles' }),
     h('p', { class: 'muted', text: 'Pour chaque protocole, l’équipe indique sa situation. Un second appui efface la réponse.' }),
     resume,
+    boutonPdf('Générer le PDF des protocoles', 'PDF généré', async () => { await persist(); return buildProtocoles(audit.id); }),
     GROUPES.map((g) => [h('h3', { class: 'proto-group', text: g.titre }), h('div', { class: 'card proto-list' }, g.protocoles.map((p) => {
       const boutons = h('div', { class: 'proto-choices', role: 'group', 'aria-label': p.titre });
       const paint = () => boutons.querySelectorAll('button').forEach((b) => {
@@ -769,20 +788,7 @@ function renderRapport(audit, markDirty, saveSoon) {
     rows, placeholder, value: audit.rapport[key] || '',
     oninput: (e) => { audit.rapport[key] = e.target.value; markDirty(); },
   }));
-  const btn = h('button', { type: 'button', class: 'primary big-btn', text: 'Générer le rapport PDF', onclick: async () => {
-    saveSoon.flush();
-    btn.disabled = true; btn.textContent = 'Génération en cours…';
-    try {
-      const { blob, filename } = await buildReport(audit.id);
-      const r = await shareOrDownload(filename, blob);
-      if (r === 'downloaded') toast('Rapport généré');
-    } catch (err) {
-      console.error(err);
-      alert('Le rapport n’a pas pu être généré : ' + err.message);
-    } finally {
-      btn.disabled = false; btn.textContent = 'Générer le rapport PDF';
-    }
-  } });
+  const btn = boutonPdf('Générer le rapport PDF', 'Rapport généré', () => { saveSoon.flush(); return buildReport(audit.id); });
   const iaStatus = h('p', { class: 'muted small ia-status' });
   const iaBtn = h('button', { type: 'button', class: 'ia-btn', text: '✦ Rédiger avec l’IA', onclick: async () => {
     const st = await loadSettings();

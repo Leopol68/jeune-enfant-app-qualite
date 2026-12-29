@@ -130,6 +130,12 @@ await page.fill('label:has-text("Recommandations") textarea', "1. Réaménager l
 const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('button:has-text("Générer le rapport PDF")')]);
 await pdf.saveAs(join(OUT, 'rapport.pdf'));
 ok((await import('node:fs')).statSync(join(OUT, 'rapport.pdf')).size > 20000, 'rapport PDF généré hors ligne');
+// PDF des protocoles, généré hors ligne
+await accueil(); await page.click('.audit-link:has-text("Petits Pas")'); await section('Protocoles'); await page.waitForSelector('#P01');
+await page.screenshot({ path: join(OUT, 's11-protocoles-pdf.png') });
+const [pdfP] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('button:has-text("Générer le PDF des protocoles")')]);
+await pdfP.saveAs(join(OUT, 'protocoles.pdf'));
+ok((await import('node:fs')).statSync(join(OUT, 'protocoles.pdf')).size > 10000, 'PDF des protocoles généré hors ligne');
 await ctx.setOffline(false);
 // rédaction IA (service simulé par un petit serveur local avec CORS)
 let iaBody;

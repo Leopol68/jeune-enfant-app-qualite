@@ -1,6 +1,7 @@
 // Génération du rapport d'audit en PDF, entièrement sur l'appareil (hors ligne).
 import { db } from './db.js';
 import { blobToDataURL } from './photos.js';
+import { axesActifs, ecarts } from './grille.js';
 import { progress, axeStats, scaleMax, fmtNote, globalStats } from './stats.js';
 import { fmtDate } from './util.js';
 
@@ -64,7 +65,8 @@ function levelCell(niveau) {
 }
 
 function docDefinition(audit, photos, settings) {
-  const g = audit.grille;
+  const g = { ...audit.grille, axes: axesActifs(audit.grille) };
+  const ec = ecarts(audit.grille);
   const max = scaleMax(audit);
   const p = progress(audit);
   const glob = globalStats(audit);
@@ -88,7 +90,7 @@ function docDefinition(audit, photos, settings) {
     { canvas: [{ type: 'rect', x: 0, y: 0, w: 60, h: 4, color: '#eea040' }], margin: [0, 24, 0, 24] },
     { text: [{ text: "Date de l'audit : ", color: MUTED }, fmtDate(audit.dateAudit)] },
     settings.consultante ? { text: [{ text: 'Réalisé par : ', color: MUTED }, settings.consultante, settings.structure ? `, ${settings.structure}` : ''], margin: [0, 4, 0, 0] } : null,
-    { text: `Référentiel : ${g.titre} (${g.source}).`, fontSize: 9, color: MUTED, margin: [0, 160, 0, 0] },
+    { text: `Référentiel : ${g.titre} (${g.source})${g.adapte ? ', adapté par la consultante' : ''}.`, fontSize: 9, color: MUTED, margin: [0, 160, 0, 0] },
     { text: '', pageBreak: 'after' },
   );
 
@@ -110,7 +112,8 @@ function docDefinition(audit, photos, settings) {
       { width: '*', margin: [20, 0, 0, 0], stack: [
         { text: `${p.done} critères renseignés sur ${p.total}. La note globale est la moyenne des critères notés ; les critères « non observés » n’y entrent pas.`, fontSize: 9, color: MUTED },
         { text: 'Échelle : ' + g.echelle.map((e) => `${e.valeur} = ${e.libelle}`).join(' · '), fontSize: 9, color: MUTED, margin: [0, 6, 0, 0] },
-      ] },
+        ec.ajoutes + ec.modifies + ec.retires ? { text: `Critères adaptés à l’établissement : ${ec.ajoutes} ajouté(s), ${ec.modifies} modifié(s), ${ec.retires} retiré(s) par rapport au socle commun. La note globale ne se compare donc pas directement à celle d’un autre établissement.`, fontSize: 9, color: MUTED, margin: [0, 6, 0, 0] } : null,
+      ].filter(Boolean) },
     ], margin: [0, 0, 0, 14],
   });
   content.push({

@@ -5,7 +5,7 @@ const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/stats.js', 'js/report.js', 'js/protocoles.js', 'js/quiz.js', 'js/grille.js', 'js/editeur.js', 'js/biblio.js',
   'vendor/pdfmake/pdfmake.min.js', 'vendor/pdfmake/vfs_fonts.js',
-  'data/grille-cnaf-v1.json',
+  'data/grille-cnaf-v1.json', 'data/liste-criteres-v1.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

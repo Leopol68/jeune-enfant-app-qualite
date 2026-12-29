@@ -6,7 +6,7 @@ import { progress, axeStats, scaleMax, fmtNote, levelClass, globalStats, pourcen
 import { GROUPES, STATUTS, protocolesProgress } from './protocoles.js';
 import { MAX_TEXTE, axesActifs, depuisSocle, ecarts, loadSocle, resetSocle, saveSocle, validerSocle } from './grille.js';
 import { editeurGrille } from './editeur.js';
-import { ajouterALaListe, existe, lireLignes, loadListe, rechercher, saveListe, selectAxe, validerListe } from './biblio.js';
+import { ajouterALaListe, existe, lireLignes, listeDepart, loadListe, rechercher, saveListe, selectAxe, validerListe } from './biblio.js';
 import { loadQuiz, importQuiz, saveLienKahoot } from './quiz.js';
 
 const view = document.getElementById('view');
@@ -450,7 +450,7 @@ async function renderListe() {
     const row = h('div', { class: 'proto-row' },
       h('div', { class: 'proto-title liste-texte' }, h('strong', { text: c.libelle }),
         c.indicateurs ? h('span', { class: 'small', text: c.indicateurs }) : null,
-        h('span', { class: 'muted small', text: nomAxe(c.axeId) })),
+        h('span', { class: 'muted small', text: nomAxe(c.axeId) + (c.source ? ` · Référentiel 2025 : ${c.source}` : '') })),
       h('div', { class: 'row-actions' },
         h('button', { type: 'button', text: 'Modifier', onclick: () => row.replaceChildren(formulaire(c, peindre)) }),
         h('button', { type: 'button', class: 'danger', text: 'Supprimer', onclick: async () => {
@@ -496,7 +496,7 @@ async function renderListe() {
 
   peindre();
   view.replaceChildren(h('div', { class: 'section-page' },
-    h('p', { class: 'muted', text: 'Composez ici votre liste. Vous y choisirez ensuite les critères du socle commun et de chaque crèche. Modifier la liste ne change pas les audits existants.' }),
+    h('p', { class: 'muted', text: 'La liste de départ reprend le référentiel national 2025 : modifiez, supprimez et complétez. Vous y choisirez ensuite les critères du socle commun et de chaque crèche. Modifier la liste ne change pas les audits existants.' }),
     h('details', { class: 'card edit-axe', id: 'liste-ajout', open: !liste.length }, h('summary', {}, h('strong', { text: 'Ajouter un critère' })), formulaire(null, peindre)),
     h('details', { class: 'card edit-axe', id: 'liste-plusieurs' }, h('summary', {}, h('strong', { text: 'Ajouter plusieurs critères d’un coup' })), formLot),
     h('div', { class: 'row' }, h('label', {}, recherche), h('label', {}, filtre)),
@@ -506,7 +506,13 @@ async function renderListe() {
         const r = await shareOrDownload('liste-criteres.json', new Blob([JSON.stringify({ format: 'criteres-eaje', version: 1, criteres: liste })], { type: 'application/json' }));
         if (r === 'downloaded') toast('Export prêt');
       } }),
-      h('button', { type: 'button', text: 'Importer une liste (.json)', onclick: () => importInput.click() }), importInput)));
+      h('button', { type: 'button', text: 'Importer une liste (.json)', onclick: () => importInput.click() }), importInput,
+      h('button', { type: 'button', text: 'Remettre les critères de départ manquants', onclick: async () => {
+        const n = ajouterALaListe(liste, await listeDepart());
+        await saveListe(liste);
+        toast(`${n} critère(s) remis`);
+        peindre();
+      } }))));
 }
 
 // ---------- Évaluation globale : axes, synthèse, rapport ----------

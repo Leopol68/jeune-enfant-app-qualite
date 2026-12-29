@@ -6,7 +6,9 @@ import { MAX_TEXTE } from './grille.js';
 const normaliser = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase().trim();
 const memeTexte = (a, b) => normaliser(a) === normaliser(b);
 
-export const loadListe = async () => (await db.getSetting('listeCriteres')) || [];
+// Liste de départ : critères reformulés à partir du référentiel national 2025. Une liste vidée reste vide.
+export const listeDepart = async () => (await (await fetch('data/liste-criteres-v1.json')).json()).criteres;
+export const loadListe = async () => (await db.getSetting('listeCriteres')) ?? listeDepart();
 export const saveListe = (liste) => db.setSetting('listeCriteres', liste);
 
 export function rechercher(liste, texte, axeId) {
@@ -26,7 +28,7 @@ export function ajouterALaListe(liste, nouveaux) {
   let n = 0;
   for (const c of nouveaux) {
     if (existe(liste, c.libelle)) continue;
-    liste.push({ id: uid(), axeId: c.axeId, libelle: c.libelle, indicateurs: c.indicateurs });
+    liste.push({ id: uid(), axeId: c.axeId, libelle: c.libelle, indicateurs: c.indicateurs, source: c.source });
     n += 1;
   }
   return n;
@@ -44,7 +46,7 @@ export function validerListe(data) {
   const ok = data?.format === 'criteres-eaje' && Array.isArray(data.criteres) && data.criteres.length
     && data.criteres.every((c) => typeof c?.axeId === 'string' && typeof c.libelle === 'string' && c.libelle.trim() && typeof (c.indicateurs ?? '') === 'string');
   if (!ok) throw new Error("Ce fichier n'est pas une liste de critères valide.");
-  return data.criteres.map((c) => ({ axeId: c.axeId, libelle: c.libelle.trim().slice(0, MAX_TEXTE), indicateurs: (c.indicateurs ?? '').trim().slice(0, MAX_TEXTE) }));
+  return data.criteres.map((c) => ({ axeId: c.axeId, libelle: c.libelle.trim().slice(0, MAX_TEXTE), indicateurs: (c.indicateurs ?? '').trim().slice(0, MAX_TEXTE), source: typeof c.source === 'string' ? c.source.slice(0, 200) : undefined }));
 }
 
 export const selectAxe = (axes, valeur, props = {}, tous = false) => h('select', props,

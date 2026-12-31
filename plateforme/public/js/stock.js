@@ -23,7 +23,7 @@ export async function ecranStock(page, ctx) {
     const q = cherche.toLowerCase(), v = d.produits.filter((p) => (!lieu || p.emplacement === lieu) && (!q || [p.produit, p.marque, p.fournisseur, p.lot].join(' ').toLowerCase().includes(q)));
     if (!v.length) return html`<p class="vide">${d.produits.length ? 'Aucun produit ne correspond.' : ''}</p>`;
     const reste = v.filter((p) => p.jours > 2);
-    return html`${groupe('À jeter maintenant', v.filter(aJeter), 'urgent')}${groupe('Date de durabilité dépassée : à vérifier', v.filter((p) => p.jours < 0 && !aJeter(p)), 'attention')}${groupe('À utiliser en premier', v.filter((p) => p.jours >= 0 && p.jours <= 2), 'attention')}${groupe('Cette semaine', reste.filter((p) => p.jours < 7))}${groupe('Plus tard', reste.filter((p) => p.jours >= 7))}`;
+    return html`${groupe('À jeter maintenant', v.filter(aJeter), 'urgent')}${groupe('Date de durabilité dépassée : à regarder avant usage', v.filter((p) => p.jours < 0 && !aJeter(p)), 'attention')}${groupe('À utiliser en premier', v.filter((p) => p.jours >= 0 && p.jours <= 2), 'attention')}${groupe('Cette semaine', reste.filter((p) => p.jours < 7))}${groupe('Plus tard', reste.filter((p) => p.jours >= 7))}`;
   };
   const manque = d.seuils.filter((s) => s.manque);
   afficher(page, html`<header class="titre"><h1>Stocks</h1></header>
@@ -32,7 +32,7 @@ export async function ecranStock(page, ctx) {
       ${ia.active ? html`<small>Bons de livraison ou étiquettes, quatre photos à la fois. Il vous reste ${pluriel(Math.min(ia.jour, ia.mois), 'lecture')} aujourd’hui, ${ia.mois} pour la crèche ce mois-ci.</small>` : ctx.lecture ? html`<small>La lecture automatique des photos n’est pas activée.</small>` : ''}</div>
     ${d.produits.length ? html`<div class="filtres"><label class="recherche">${ico('chercher')}<input type="search" data-i="chercher" placeholder="Produit, marque ou numéro de lot" aria-label="Rechercher"></label>
       <div class="puces" role="group" aria-label="Emplacement">${[['', 'Tout'], ...Object.entries(LIEUX)].map(([v, t]) => html`<button data-a="lieu" data-v="${v}" aria-pressed="${v === ''}">${t}</button>`)}</div></div>`
-      : bulle(ctx.mascotte, html`<p>Le stock est vide. Enregistrez une première livraison : je surveillerai les dates pour vous.</p>`)}
+      : bulle(ctx.mascotte, html`<p>Le stock est vide. Enregistrez une première livraison : je suivrai les dates pour vous.</p>`)}
     <div id="liste">${liste()}</div>
     ${d.seuils.length || ctx.gere ? html`<section class="bloc"><div class="entete"><h2>À racheter</h2>${ctx.gere ? html`<button class="texte" data-a="seuil">Fixer un minimum</button>` : ''}</div>
       ${manque.length ? html`<ul class="achats">${manque.map((s) => html`<li><b>${s.produit}</b><span>il en reste ${s.reste}, minimum ${s.minimum}</span></li>`)}</ul>` : html`<p class="note">${d.seuils.length ? 'Tous les minimums sont respectés.' : 'Fixez un minimum pour les produits à ne jamais manquer.'}</p>`}</section>` : ''}
@@ -95,7 +95,7 @@ export async function ecranStock(page, ctx) {
       moins: () => compter(-1), plus: () => compter(1),
       sortir: async ({ m }) => { await api('POST', url(`/${p.id}/sortir`), { motif: m, quantite: n }); f.fermer(); message(m === 'jete' ? 'Noté comme jeté.' : 'Stock mis à jour.'); await recharger(); },
       ouvert: () => f.maj(html`<p>Combien de jours peut-on le garder après ouverture ? Regardez l’étiquette ou le protocole de votre crèche.</p><div class="puces grandes">${[0, 1, 2, 3, 5, 7].map((j) => html`<button data-a="jours" data-j="${j}">${j ? pluriel(j, 'jour') : 'Le jour même'}</button>`)}</div>`, {
-        jours: async ({ j }) => { await api('POST', url(`/${p.id}/ouvrir`), { jours: Number(j) }); f.fermer(); message('Ouverture notée, je surveille la nouvelle date.'); await recharger(); },
+        jours: async ({ j }) => { await api('POST', url(`/${p.id}/ouvrir`), { jours: Number(j) }); f.fermer(); message('Ouverture notée, je suis la nouvelle date.'); await recharger(); },
       }),
     }); montrer();
   }
@@ -103,7 +103,7 @@ export async function ecranStock(page, ctx) {
   function vierge() { return { produit: '', marque: '', fournisseur: '', lot: '', type_date: 'DLC', limite: '', quantite: 1, emplacement: 'frigo', temperature: '', a_verifier: [], verifie: true }; }
 
   function reception(produits, ia, images = []) {
-    const f = fenetre(ia ? 'Vérifiez avant d’enregistrer' : 'Nouveau produit', '');
+    const f = fenetre(ia ? 'Relisez avant d’enregistrer' : 'Nouveau produit', '');
     const doute = (p, c) => p.ia && !p.verifie && (p.a_verifier.includes(c) || (['limite', 'type_date', 'lot'].includes(c) && !p[c]));
     const ch = (p, i, c, titre, type = 'text', plus = '') => html`<label class="${doute(p, c) ? 'doute' : ''}">${titre}<input type="${type}" data-i="saisie" data-n="${i}" data-c2="${c}" value="${p[c]}" ${plus}></label>`;
     const montrer = () => {
@@ -113,12 +113,12 @@ export async function ecranStock(page, ctx) {
           ${!p.ia && d.connus.length ? html`<label class="reprise">Déjà reçu ici ?<select data-c="reprendre" data-n="${i}"><option value="">Non, nouveau produit</option>${d.connus.map((x, k) => html`<option value="${k}" ${x.produit === p.produit ? html`selected` : ''}>${x.produit}${x.marque ? `, ${x.marque}` : ''}</option>`)}</select></label>` : ''}
           ${ch(p, i, 'produit', 'Produit')}${ch(p, i, 'marque', 'Marque')}${ch(p, i, 'fournisseur', 'Fournisseur')}${ch(p, i, 'lot', 'Numéro de lot')}
           <div class="date-limite ${doute(p, 'type_date') ? 'doute' : ''}"><div class="puces" role="group" aria-label="Type de date">${[['DLC', 'DLC, à consommer jusqu’au'], ['DDM', 'DDM, de préférence avant']].map(([v, t]) => html`<button type="button" data-a="type" data-n="${i}" data-v="${v}" aria-pressed="${p.type_date === v}">${t}</button>`)}</div>${ch(p, i, 'limite', 'Date limite', 'date')}</div>
-          ${p.limite && p.limite < jourLocal() ? html`<p class="etiquette urgent">Cette date est déjà passée. Vérifiez l’étiquette ou refusez le produit.</p>` : ''}
+          ${p.limite && p.limite < jourLocal() ? html`<p class="etiquette urgent">Cette date est déjà passée. Relisez l’étiquette ou refusez le produit.</p>` : ''}
           ${ch(p, i, 'quantite', 'Quantité', 'number', html`min="1" max="999" inputmode="numeric"`)}${ch(p, i, 'temperature', 'Température à réception, °C (facultatif)', 'number', html`step="0.1"`)}
           <div class="puces" role="group" aria-label="Rangement">${Object.entries(LIEUX).map(([v, t]) => html`<button type="button" data-a="lieu" data-n="${i}" data-v="${v}" aria-pressed="${p.emplacement === v}">${t}</button>`)}</div>
-          <div class="actions">${p.ia ? html`<button type="button" class="bouton ${p.verifie ? 'doux' : ''}" data-a="verifier" data-n="${i}">${p.verifie ? html`${ico('ok')} Vérifié` : 'C’est juste, je valide'}</button>` : ''}${produits.length > 1 ? html`<button type="button" class="texte" data-a="retirer" data-n="${i}">Retirer</button>` : ''}</div></fieldset>`)}
+          <div class="actions">${p.ia ? html`<button type="button" class="bouton ${p.verifie ? 'doux' : ''}" data-a="verifier" data-n="${i}">${p.verifie ? html`${ico('ok')} Relu` : 'C’est juste'}</button>` : ''}${produits.length > 1 ? html`<button type="button" class="texte" data-a="retirer" data-n="${i}">Retirer</button>` : ''}</div></fieldset>`)}
         <button type="button" class="texte" data-a="encore">${ico('plus')} Ajouter un autre produit</button>
-        <div class="pied-fen"><button class="bouton grand" data-a="enregistrer" ${restent ? html`disabled` : ''}>${restent ? `Encore ${restent} à vérifier` : `Entrer ${pluriel(produits.length, 'produit')} en stock`}</button></div>`, {
+        <div class="pied-fen"><button class="bouton grand" data-a="enregistrer" ${restent ? html`disabled` : ''}>${restent ? `Encore ${restent} à relire` : `Entrer ${pluriel(produits.length, 'produit')} en stock`}</button></div>`, {
         saisie: (c, x) => { const p = produits[x.n]; p[x.c2] = c.value; if (x.c2 === 'limite') { p.a_verifier = p.a_verifier.filter((y) => y !== 'limite'); } },
         type: ({ n, v }) => { garder(() => { produits[n].type_date = v; }); }, lieu: ({ n, v }) => garder(() => { produits[n].emplacement = v; }),
         verifier: ({ n }) => { const p = produits[n]; if (!p.verifie) controler(p); garder(() => { p.verifie = !p.verifie; }); },
@@ -139,7 +139,7 @@ export async function ecranStock(page, ctx) {
       if (!p.produit.trim()) throw new Error('Il manque le nom d’un produit.');
       if (!p.type_date) throw new Error(`${nom} : choisissez DLC ou DDM.`);
       if (!p.limite) throw new Error(`${nom} : il manque la date limite.`);
-      if (!(Number(p.quantite) >= 1)) throw new Error(`${nom} : vérifiez la quantité.`);
+      if (!(Number(p.quantite) >= 1)) throw new Error(`${nom} : relisez la quantité.`);
     };
     montrer();
   }

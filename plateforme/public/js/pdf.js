@@ -5,7 +5,7 @@ let moteur;
 const charger = () => (moteur ??= (async () => {
   for (const f of ['pdfmake.min.js', 'vfs_fonts.js']) await new Promise((ok, non) => {
     const s = document.createElement('script'); s.src = new URL(`../gen/pdfmake/${f}`, import.meta.url).href;
-    s.onload = ok; s.onerror = () => non(new Error('Le PDF n’a pas pu être préparé. Vérifiez la connexion et réessayez.')); document.head.append(s);
+    s.onload = ok; s.onerror = () => non(new Error('Le PDF n’a pas pu être préparé. Regardez si l’appareil est connecté, puis réessayez.')); document.head.append(s);
   });
   return window.pdfMake;
 })().catch((e) => { moteur = null; throw e; }));

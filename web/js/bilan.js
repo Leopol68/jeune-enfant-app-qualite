@@ -57,7 +57,7 @@ export function ecranBilan(audit, structure, { sauver, retourListe }) {
       h('section', { class: 'carte', id: 'priorites' }, h('h2', { text: 'À travailler' }), aTravailler.length ? aTravailler.map(lien) : h('p', { class: 'doux', text: 'Les critères notés 1 ou 2 s’affichent ici.' })),
       h('section', { class: 'carte', id: 'forts' }, h('h2', { text: 'Points forts' }), forts.length ? forts.map(lien) : h('p', { class: 'doux', text: 'Les critères notés 4 s’affichent ici.' }))),
     espace() ? h('section', { class: 'carte suite-audit' }, h('div', {}, h('h2', { text: 'Et après la visite ?' }), h('p', { class: 'doux', text: aTravailler.length
-      ? `${pluriel(aTravailler.length, 'point à travailler', 'points à travailler')} à transformer en actions : qui, pour quand, avec quelle formation. Vous vérifierez à la prochaine visite.` : 'Envoyez les résultats dans l’espace de la crèche, pour son projet d’évaluation.' })),
+      ? `${pluriel(aTravailler.length, 'point à travailler', 'points à travailler')} à transformer en actions : qui, pour quand, avec quelle formation. Vous en ferez le point ensemble à la prochaine visite.` : 'Envoyez les résultats dans l’espace de la crèche, pour son projet d’évaluation.' })),
       h('button', { type: 'button', text: aTravailler.length ? 'Créer les actions à suivre' : 'Envoyer les résultats', disabled: !fait, onclick: async () => {
         if (fait < total && !confirm(`${pluriel(total - fait, 'critère')} sans note. Envoyer quand même ?`)) return;
         await terminerEnregistrement(); envoyerAuPlan(audit, structure);

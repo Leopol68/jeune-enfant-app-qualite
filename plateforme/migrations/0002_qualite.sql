@@ -8,7 +8,7 @@ CREATE TABLE evaluations (
   UNIQUE (creche_id, audit_id)
 );
 
--- Plan d'actions suivi : une action déclarée faite n'est close qu'après vérification sur place par l'accompagnante.
+-- Plan d'actions suivi : quand une action est faite, la direction ou l'accompagnante en font le point avec l'équipe (statut « verifiee » : c'est en place).
 CREATE TABLE actions (
   id TEXT PRIMARY KEY,
   creche_id TEXT NOT NULL REFERENCES creches(id) ON DELETE CASCADE,
@@ -78,7 +78,7 @@ CREATE TABLE attestations (
 );
 CREATE INDEX attestations_creche ON attestations(creche_id, protocole);
 
--- Vérifications qui reviennent (extincteurs, exercices, documents à relire).
+-- Échéances qui reviennent (extincteurs, exercices, documents à relire).
 CREATE TABLE echeances (
   id TEXT PRIMARY KEY,
   creche_id TEXT NOT NULL REFERENCES creches(id) ON DELETE CASCADE,

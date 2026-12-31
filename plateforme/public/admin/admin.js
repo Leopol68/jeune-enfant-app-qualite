@@ -35,7 +35,7 @@ function aFaire(k) {
   const e = k.etat;
   if (k.terminee || !k.actif) return ['Location terminée', ''];
   if (k.questions) return [`${pluriel(k.questions, 'question')} de l’équipe`, 'questions'];
-  if (k.plan.a_verifier) return [`${pluriel(k.plan.a_verifier, 'action')} à vérifier sur place`, 'actions'];
+  if (k.plan.a_verifier) return [`${pluriel(k.plan.a_verifier, 'action')} à partager avec l’équipe`, 'actions'];
   if (!k.membres && !sansComptes()) return ['Créer l’accès de la directrice', 'equipe'];
   if (!e) return ['Lancer un parcours', 'suivi'];
   if (e.observe < e.criteres && e.semaine <= 2) return [`Observation de départ : ${e.observe} sur ${e.criteres}`, 'observer'];
@@ -76,7 +76,7 @@ function nouvelle(page) {
 // ---------- Une crèche ----------
 // Observer s'ouvre depuis Suivi, Mascotte depuis Réglages : le menu garde ce qui sert à chaque visite.
 const CACHES = { observer: 'suivi', mascotte: 'reglages' };
-const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', actions: 'Actions', familles: 'Familles', protocoles: 'Protocoles', controle: 'Contrôle', projet: 'Projet', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
+const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', actions: 'Actions', familles: 'Familles', protocoles: 'Protocoles', controle: 'Dossier PMI', projet: 'Projet', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
 async function creche(page, id, onglet) {
   const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
   const o = ONGLETS[onglet] && onglet !== 'audits' && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
@@ -155,11 +155,11 @@ async function acces(page) {
   const { admins, moi } = await api('GET', 'admin/admins');
   afficher(page, html`<header class="titre"><h1>Accès administrateur</h1><p>Ces personnes voient toutes les crèches. Gardez cette liste courte.</p></header>
     <section class="bloc"><ul class="membres">${admins.map((a) => html`<li><span><b>${a.prenom}</b><small>${a.email}, ${a.protege ? 'compte protégé' : 'protection à la prochaine connexion'}</small></span>${a.id === moi ? html`<em>vous</em>` : html`${a.protege ? html`<button class="texte" data-a="debloquer" data-id="${a.id}" data-n="${a.prenom}">Téléphone perdu</button>` : ''}<button class="texte" data-a="retirer" data-id="${a.id}" data-n="${a.prenom}">Retirer</button>`}</li>`)}</ul></section>
-    <section class="bloc"><h2>Ma double vérification</h2><p>À chaque connexion, votre téléphone donne un code temporaire. Il vous reste ${pluriel(admins.find((a) => a.id === moi).secours, 'code')} de secours.</p>${admins.length < 2 ? html`<p class="conseil"><b>Ajoutez un second administrateur.</b> Si vous perdez votre téléphone et vos codes de secours, c’est lui qui pourra vous débloquer.</p>` : ''}<button class="bouton doux" data-a="debloquer" data-id="${moi}">Changer de téléphone ou refaire mes codes</button></section>
+    <section class="bloc"><h2>Ma connexion en deux étapes</h2><p>À chaque connexion, votre téléphone donne un code temporaire. Il vous reste ${pluriel(admins.find((a) => a.id === moi).secours, 'code')} de secours.</p>${admins.length < 2 ? html`<p class="conseil"><b>Ajoutez un second administrateur.</b> Si vous perdez votre téléphone et vos codes de secours, c’est lui qui pourra vous débloquer.</p>` : ''}<button class="bouton doux" data-a="debloquer" data-id="${moi}">Changer de téléphone ou refaire mes codes</button></section>
     <section class="bloc"><h2>Ajouter un administrateur</h2><form data-f="ajouter"><div class="deux"><div><label for="ap">Prénom</label><input id="ap" name="prenom" required maxlength="40"></div><div><label for="ae">Adresse e-mail</label><input id="ae" name="email" type="email" autocomplete="off" required></div></div><label for="am">Mot de passe provisoire, 12 caractères minimum</label><input id="am" name="motdepasse" type="password" minlength="12" autocomplete="new-password" required><button class="bouton">Ajouter</button></form></section>
     <section class="bloc"><h2>Changer mon mot de passe</h2><form data-f="changer"><label for="ma">Mot de passe actuel</label><input id="ma" name="ancien" type="password" autocomplete="current-password" required><label for="mb">Nouveau mot de passe, 12 caractères minimum</label><input id="mb" name="nouveau" type="password" minlength="12" autocomplete="new-password" required><button class="bouton">Changer</button></form></section>`, {
     debloquer: ({ id, n }) => {
-      const f = fenetre(n ? `Débloquer ${n}` : 'Refaire ma double vérification', html`<p>${n ? `Assurez-vous d’abord, de vive voix, que la demande vient bien de ${n}. À sa prochaine connexion, son mot de passe suffira pour enregistrer un nouveau téléphone.` : 'Vous serez déconnecté·e de tous vos appareils. À la connexion suivante, vous enregistrerez votre téléphone et recevrez de nouveaux codes de secours.'}</p>
+      const f = fenetre(n ? `Débloquer ${n}` : 'Refaire ma connexion en deux étapes', html`<p>${n ? `Assurez-vous d’abord, de vive voix, que la demande vient bien de ${n}. À sa prochaine connexion, son mot de passe suffira pour enregistrer un nouveau téléphone.` : 'Vous serez déconnecté·e de tous vos appareils. À la connexion suivante, vous enregistrerez votre téléphone et recevrez de nouveaux codes de secours.'}</p>
         <form data-f="ok"><label for="dm">Votre mot de passe</label><input id="dm" name="motdepasse" type="password" autocomplete="current-password" required><button class="bouton">Continuer</button></form>`, {
         ok: async (d) => { await api('POST', `admin/admins/${id}/double`, d); f.fermer(); message(n ? `${n} peut enregistrer un nouveau téléphone.` : 'Reconnectez-vous pour enregistrer votre téléphone.'); if (n) await acces(page); else { etat.moi = { compte: null }; aller('admin'); } },
       });

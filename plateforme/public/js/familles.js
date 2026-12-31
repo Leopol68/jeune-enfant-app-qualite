@@ -62,7 +62,7 @@ async function restitution(ctx, k) {
 
 // ---------- Ce que voit un parent ----------
 export async function ecranAvis(appli, jeton) {
-  let k; try { k = await api('GET', `avis/${encodeURIComponent(jeton ?? '')}`); } catch (e) { afficher(appli, html`<main class="seul"><h1>Ce lien ne fonctionne pas</h1><p>${e.statut === 404 ? 'Vérifiez auprès de la crèche qu’il s’agit bien du bon QR code.' : e.message}</p></main>`, {}); return; }
+  let k; try { k = await api('GET', `avis/${encodeURIComponent(jeton ?? '')}`); } catch (e) { afficher(appli, html`<main class="seul"><h1>Ce lien ne fonctionne pas</h1><p>${e.statut === 404 ? 'Demandez à la crèche le bon QR code.' : e.message}</p></main>`, {}); return; }
   document.title = `Votre avis, ${k.creche}`;
   const cle = `avis-${jeton}`, deja = () => { try { return !sansComptes() && localStorage.getItem(cle) === '1'; } catch { return false; } }, n = k.questions.length, rep = {}, mots = { aime: '', change: '' };
   const page = (titre, texte, bouton) => { afficher(appli, html`<main class="seul avis-page">${vignette(k.mascotte, 'grande')}<h1>${titre}</h1>${texte}${bouton ?? ''}</main>`, { debut: () => montrer(0) }); scrollTo(0, 0); };

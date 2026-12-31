@@ -1,7 +1,6 @@
-/* Habillage de l'outil d'audit dans la plateforme. Ne change que les polices, les fonds et le lien de retour. */
+/* Polices de la plateforme pour l'outil d'audit, et lien de retour. */
 @font-face { font-family: Baloo; src: url(baloo-2.woff2) format('woff2'); font-weight: 400 800; font-display: swap; }
 @font-face { font-family: Nunito; src: url(nunito.woff2) format('woff2'); font-weight: 200 1000; font-display: swap; }
-:root { --fond: #e6f0e4; }
-body, button, input, select, textarea { font-family: Nunito, system-ui, sans-serif; }
-h1, h2, h3, .btn { font-family: Baloo, 'Trebuchet MS', sans-serif; }
-.espace { color: inherit; font-weight: 700; padding: 12px 8px; white-space: nowrap; }
+:root { --texte: Nunito, system-ui, sans-serif; --titre: Baloo, 'Trebuchet MS', sans-serif; }
+.espace { order: 9; }
+@media (max-width: 700px) { .retour:not([hidden]) ~ .espace { display: none; } }

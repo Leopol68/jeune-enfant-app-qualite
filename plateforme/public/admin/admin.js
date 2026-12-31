@@ -69,12 +69,12 @@ function nouvelle(page) {
 }
 
 // ---------- Une crèche ----------
-const ONGLETS = { suivi: 'Suivi', observer: 'Observer', protocoles: 'Protocoles', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
+const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', protocoles: 'Protocoles', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
 async function creche(page, id, onglet) {
   const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
-  const o = ONGLETS[onglet] && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
+  const o = ONGLETS[onglet] && onglet !== 'audits' && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
   const tete = html`<header class="titre creche-tete">${vignette(k.mascotte)}<div><a class="texte" href="#creches">${ico('retour')} Mes crèches</a><h1>${k.nom}</h1></div></header>
-    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => x !== 'equipe' || !sansComptes()).map(([x, t]) => html`<a href="#creche.${id}.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav><div id="vue"></div>`;
+    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => x !== 'equipe' || !sansComptes()).map(([x, t]) => (x !== 'audits' ? html`<a href="#creche.${id}.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>` : encadree() ? '' : html`<a href="${sansComptes() ? 'audits/' : '/audits/'}#/creche/${[k.id, k.nom, k.ville].map(encodeURIComponent).join('/')}">${t}</a>`))}</nav><div id="vue"></div>`;
   const montrer = (c, a = {}) => { afficher(page, tete, a); afficher(page.querySelector('#vue'), c, a); page.querySelector('.sous-menu [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); };
 
   if (o === 'suivi') {

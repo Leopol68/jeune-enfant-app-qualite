@@ -1,13 +1,13 @@
 {
-  "name": "Audit qualité EAJE",
-  "short_name": "Audit EAJE",
+  "name": "Audits qualité EAJE",
+  "short_name": "Audits",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f6f4ef",
-  "theme_color": "#2f6f62",
+  "background_color": "#e6f0e4",
+  "theme_color": "#1e4f44",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }

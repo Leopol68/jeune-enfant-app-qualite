@@ -1,72 +1,75 @@
-// Grille de critères : un socle commun (réglable sur l'iPad), copié dans chaque audit puis adapté à la crèche.
+// « Ma grille » est la bibliothèque complète. Un audit ne contient que les critères choisis, copiés : la modifier ne le change pas.
 import { db } from './db.js';
 
-const GRILLE_URL = 'data/grille-cnaf-v1.json';
-export const MAX_CRITERES = 50; // par axe, limite du service IA
 export const MAX_TEXTE = 300;
 
-export const axesActifs = (grille) => grille.axes.filter((a) => a.criteres.length);
+let structure;
+// Moments de visite, axes du rapport et échelle : communs à toute l'application, donc jamais recopiés dans les audits.
+export const loadStructure = async () => (structure ||= await (await fetch('data/grille-v2.json')).json());
+export const loadGrille = async () => (await db.getSetting('grille')) ?? structuredClone((await loadStructure()).criteres);
+export const saveGrille = (criteres) => db.setSetting('grille', criteres);
 
-const grilleOrigine = async () => (await fetch(GRILLE_URL)).json();
-export const loadSocle = async () => (await db.getSetting('socle')) || grilleOrigine();
-export const saveSocle = (socle) => db.setSetting('socle', socle);
-export const resetSocle = () => db.setSetting('socle', null);
-
-// Grille d'un nouvel audit tirée du socle : tout y est « socle », sans historique de modification.
-export function depuisSocle(socle) {
-  const { retires, ...g } = structuredClone(socle);
-  g.axes.forEach((a) => a.criteres.forEach((c) => { delete c.ajoute; delete c.origine; }));
-  return g;
+// Numéro unique sur l'appareil : une note reste liée à son critère, même si la grille change.
+export async function nouveauNumero(criteres) {
+  const n = Math.max(await db.getSetting('dernierNumero') || 0, ...(await loadStructure()).criteres.map((c) => +c.id), ...criteres.map((c) => +c.id)) + 1;
+  await db.setSetting('dernierNumero', n);
+  return String(n);
 }
 
-export function ecarts(grille) {
-  const tous = grille.axes.flatMap((a) => a.criteres);
-  return {
-    ajoutes: tous.filter((c) => c.ajoute).length,
-    modifies: tous.filter((c) => c.origine).length,
-    retires: (grille.retires || []).filter((r) => !r.critere.ajoute).length,
-  };
+export const actifs = (audit) => audit.criteres.filter((c) => !c.retire);
+export const classe = (c) => !!(c.moment && c.axe);
+
+// Coche ou décoche un critère dans un audit. Décoché, il garde sa note et ses photos, qui reviennent s'il est recoché.
+export function choisir(audit, c, oui) {
+  const present = audit.criteres.find((x) => x.id === c.id);
+  if (oui && present) delete present.retire;
+  else if (oui) { const { essentiel, ...copie } = c; audit.criteres.push(copie); }
+  else if (present) present.retire = true;
+}
+export function ranger(audit, grille) {
+  const rang = new Map(grille.map((c, i) => [c.id, i]));
+  audit.criteres.sort((a, b) => (rang.get(a.id) ?? 1e6 + +a.id) - (rang.get(b.id) ?? 1e6 + +b.id));
+}
+// Tout ce qu'on peut cocher : la grille classée, plus les critères propres à cet audit, dans leur version de l'audit.
+export function proposables(audit, grille) {
+  const propres = new Map(audit.criteres.map((c) => [c.id, c])), connus = new Set(grille.map((c) => c.id));
+  return [...grille.filter((c) => classe(c) || propres.has(c.id)).map((c) => (propres.has(c.id) ? { ...propres.get(c.id), essentiel: c.essentiel } : c)), ...audit.criteres.filter((c) => !connus.has(c.id))];
 }
 
-const retiresDe = (grille, axe) => (grille.retires || []).filter((r) => r.axeId === axe.id);
-
-// Un numéro retiré n'est jamais réattribué : ses notes et photos restent liées à lui.
-export function ajouterCritere(grille, axe, { id: listeId, libelle, indicateurs }) {
-  const nums = [...axe.criteres, ...retiresDe(grille, axe).map((r) => r.critere)].map((c) => Number(c.id.split('.').pop()) || 0);
-  axe.criteres.push({ id: `${axe.id}.${Math.max(0, ...nums) + 1}`, libelle, indicateurs, ajoute: true, listeId });
+export function rechercher(criteres, texte) {
+  const mots = normaliser(texte).split(/\s+/).filter(Boolean);
+  return mots.length ? criteres.filter((c) => { const t = normaliser(`${c.libelle} ${c.repere}`); return mots.every((m) => t.includes(m)); }) : criteres;
 }
 
-export function modifierCritere(c, champ, valeur) {
-  if (!c.ajoute) c.origine ||= { libelle: c.libelle, indicateurs: c.indicateurs };
-  c[champ] = valeur;
-  if (c.origine && c.origine.libelle === c.libelle && c.origine.indicateurs === c.indicateurs) delete c.origine;
+// Un critère par ligne, collé d'un tableur ou d'un document : « critère », puis « ce qui s'observe » après une tabulation ou « | ».
+export const lireLignes = (texte) => texte.split('\n').map((l) => {
+  const [libelle, ...reste] = l.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, '').split(/\t|\|/).map((x) => x.trim());
+  return { libelle: libelle.slice(0, MAX_TEXTE), repere: reste.filter(Boolean).join(' ; ').slice(0, MAX_TEXTE) };
+}).filter((c) => c.libelle);
+
+// ---------- Doublons ----------
+const VIDES = new Set(['enfant', 'enfants', 'avec', 'dans', 'pour', 'sont', 'leur', 'leurs', 'chaque', 'tous', 'toutes', 'professionnel', 'professionnels', 'equipe', 'aucun', 'aucune', 'plus', 'etre', 'fait', 'parents', 'jour', 'jours']);
+const normaliser = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const racines = (s) => new Set((normaliser(s).match(/[a-z]{4,}/g) || []).filter((m) => !VIDES.has(m)).map((m) => m.slice(0, 5)));
+
+export const identique = (criteres, libelle, sauf) => criteres.find((c) => c !== sauf && normaliser(c.libelle).trim() === normaliser(libelle).trim());
+
+// Critères qui parlent sans doute de la même chose : au moins la moitié des mots importants en commun.
+export function proches(criteres, libelle, sauf) {
+  const a = racines(libelle);
+  if (!a.size) return [];
+  return criteres.filter((c) => c !== sauf).map((c) => {
+    const b = racines(`${c.libelle} ${c.repere}`);
+    return { c, part: [...a].filter((m) => b.has(m)).length / a.size };
+  }).filter((x) => x.part >= 0.5).sort((x, y) => y.part - x.part).slice(0, 3).map((x) => x.c);
 }
 
-export function retirerCritere(grille, axe, critere) {
-  const index = axe.criteres.indexOf(critere);
-  axe.criteres.splice(index, 1);
-  (grille.retires ||= []).push({ axeId: axe.id, index, critere });
-}
-
-export function remettreCritere(grille, retrait) {
-  grille.retires.splice(grille.retires.indexOf(retrait), 1);
-  grille.axes.find((a) => a.id === retrait.axeId).criteres.splice(retrait.index, 0, retrait.critere);
-}
-
-export function ajouterAxe(grille, titre) {
-  const numero = Math.max(0, ...grille.axes.map((a) => a.numero)) + 1;
-  grille.axes.push({ id: `A${numero}`, numero, titre, criteres: [] });
-}
-
-export function validerSocle(data) {
-  const g = data?.socle;
-  const texte = (v) => typeof v === 'string' && v.trim();
-  const critere = (c) => texte(c?.id) && texte(c.libelle) && typeof c.indicateurs === 'string';
-  const ids = Array.isArray(g?.axes) ? g.axes.flatMap((a) => (a?.criteres || []).map((c) => c?.id)) : [];
-  const ok = data?.format === 'socle-eaje' && ids.length && new Set(ids).size === ids.length
-    && g.axes.every((a) => texte(a.id) && texte(a.titre) && Array.isArray(a.criteres) && a.criteres.every(critere))
-    && Array.isArray(g.echelle) && g.echelle.length && Array.isArray(g.fiche_etablissement)
-    && (g.retires || []).every((r) => critere(r.critere) && g.axes.some((a) => a.id === r.axeId));
-  if (!ok) throw new Error("Ce fichier n'est pas un socle de critères valide.");
-  return g;
+// Paires de critères aux intitulés très voisins, à comparer. Renvoie les identifiants, chaque critère à côté de son voisin.
+export function voisins(criteres) {
+  const r = criteres.map((c) => ({ c, m: racines(c.libelle) })), vus = new Set();
+  r.forEach((a, i) => r.slice(i + 1).forEach((b) => {
+    const communs = [...a.m].filter((m) => b.m.has(m)).length;
+    if (communs >= 2 && communs / Math.min(a.m.size, b.m.size) >= 0.6) { vus.add(a.c.id); vus.add(b.c.id); }
+  }));
+  return vus;
 }

@@ -20,13 +20,22 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
-export function debounce(fn, ms) {
-  let t;
-  const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-  d.cancel = () => clearTimeout(t);
-  d.flush = (...a) => { clearTimeout(t); fn(...a); };
-  return d;
+// Écritures en attente, une par objet modifié : elles sont terminées avant de changer d'écran, pour ne pas perdre la dernière frappe.
+const enAttente = new Map();
+let minuteur;
+export function enregistrerBientot(fn, cle = 'audit') {
+  if (fn) enAttente.set(cle, fn); else enAttente.delete(cle);
+  clearTimeout(minuteur);
+  minuteur = setTimeout(terminerEnregistrement, 250);
 }
+export async function terminerEnregistrement() {
+  clearTimeout(minuteur);
+  const fns = [...enAttente.values()];
+  enAttente.clear();
+  for (const fn of fns) await fn();
+}
+
+export const pluriel = (n, mot, mots = mot + 's') => `${n} ${n > 1 ? mots : mot}`;
 
 export const fmtDate = (iso) => {
   if (!iso) return '';
@@ -34,10 +43,26 @@ export const fmtDate = (iso) => {
   return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
 };
 
-export const fmtBytes = (n) =>
-  n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : `${(n / 1024 / 1024).toFixed(1)} Mo`;
+export function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.hidden = true; }, 2500);
+}
 
-export function download(filename, blob) {
+// Fenêtre au-dessus de l'écran. Renvoie l'élément ; `fermer()` la retire.
+export function fenetre(titre, ...contenu) {
+  const d = h('dialog', { class: 'fenetre', 'aria-label': titre, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
+    h('div', { class: 'fenetre-corps' }, h('div', { class: 'fenetre-tete' }, h('h2', { text: titre }), h('button', { type: 'button', class: 'texte', text: 'Fermer', onclick: () => d.close() })), ...contenu));
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+export const slug = (s) => (s || 'audit').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+function download(filename, blob) {
   const a = h('a', { href: URL.createObjectURL(blob), download: filename });
   document.body.append(a);
   a.click();

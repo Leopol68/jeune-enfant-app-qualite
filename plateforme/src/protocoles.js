@@ -1,4 +1,4 @@
-// Les identifiants sont enregistrés dans les audits : ne pas les réattribuer.
+// Les identifiants sont enregistrés avec les réponses des équipes : ne pas les réattribuer.
 
 // Protocoles exigés par la réglementation (art. R2324-30 du code de la santé publique), hors hygiène,
 // qui est détaillée dans la liste suivante. La mise en sûreté est obligatoire mais ne s'annexe pas au règlement.
@@ -11,7 +11,7 @@ const REGLEMENTAIRES = [
 ];
 
 // Thèmes du Plan de Maîtrise Sanitaire : un quiz par thème.
-export const PROTOCOLES_HYGIENE = [
+const PROTOCOLES_HYGIENE = [
   { id: 'P01', titre: 'Hygiène des professionnels et hygiène des mains' },
   { id: 'P02', titre: 'Manipulation, préparation et conservation des denrées alimentaires' },
   { id: 'P03', titre: 'Réception et conservation du lait maternel' },
@@ -39,16 +39,3 @@ export const GROUPES = [
   { titre: 'Sécurité, santé et protection de l’enfant', protocoles: REGLEMENTAIRES },
   { titre: 'Hygiène et maîtrise sanitaire', protocoles: PROTOCOLES_HYGIENE },
 ];
-const PROTOCOLES = GROUPES.flatMap((g) => g.protocoles);
-
-export const STATUTS = [
-  { v: 'applique', label: 'Appliqué' },
-  { v: 'connu', label: 'Connu' },
-  { v: 'non_connu', label: 'Non connu' },
-];
-
-export function protocolesProgress(audit) {
-  const rep = audit.protocoles || {};
-  const parStatut = Object.fromEntries(STATUTS.map((s) => [s.v, PROTOCOLES.filter((p) => rep[p.id] === s.v).length]));
-  return { done: Object.values(parStatut).reduce((a, b) => a + b, 0), total: PROTOCOLES.length, parStatut };
-}

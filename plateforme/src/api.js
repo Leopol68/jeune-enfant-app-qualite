@@ -2,7 +2,7 @@
 // Règle d'or : la crèche d'une équipe vient TOUJOURS de sa session, jamais de la requête.
 import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, nouvelleCle, normaliserCode, verifierMotDePasse, verifierTemporaire } from './securite.js';
 import { Refus, aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
-import { GROUPES } from '../../web/js/protocoles.js'; // la même liste que dans l'outil d'audit
+import { GROUPES } from './protocoles.js';
 import { hygiene, stock, verifierImages } from './registres.js';
 
 const JOUR = 86_400_000;

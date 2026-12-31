@@ -12,7 +12,7 @@ Edith crée la crèche et l'accès de la directrice. La directrice ajoute et ret
 
 La crèche d'une équipe vient de sa session, jamais de la requête : une équipe ne peut pas en demander une autre. Le code de l'espace d'administration et l'outil d'audit (`/admin/`, `/audits/`) ne sont servis qu'aux administrateurs.
 
-L'outil d'audit actuel (`web/`) n'est pas modifié. Il est copié dans `/audits/` au moment de l'assemblage.
+L'outil d'audit (`web/`) est copié dans `/audits/` au moment de l'assemblage. L'onglet « Audits » d'une crèche l'ouvre sur cette crèche.
 
 ## Version de démonstration publique
 
@@ -26,7 +26,7 @@ npm run build && node demo/construire.mjs demo/parcours-exemple.json --site   # 
 
 - `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `etiquettes.js` lecture photo)
 - `migrations/` : base de données
-- la liste des protocoles vient de `web/js/protocoles.js`, commune avec l'outil d'audit
+- la liste des protocoles est dans `src/protocoles.js`
 - `public/` : écrans ; `mascotte/` : mascotte 3D ; `demo/` : la même appli sur une base en mémoire
 - `tests/` : API et parcours complet
 
@@ -58,4 +58,4 @@ npx wrangler d1 execute DB --remote --command "UPDATE comptes SET totp = NULL, t
 
 Facultatif, lecture photo des étiquettes : `npx wrangler secret put ANTHROPIC_API_KEY`. Facturée à l'usage. Limites : 10 lectures par personne et par jour, 100 par crèche et par mois (réglable par crèche). Les photos ne sont pas enregistrées par l'appli. Le modèle utilisé demande une conservation des données de 30 jours chez Anthropic.
 
-L'outil d'audit garde ses audits dans l'iPad, adresse par adresse. **Avant de changer d'adresse, exporter chaque audit** depuis l'ancienne, puis l'importer dans `/audits/`. Pour la synthèse par l'IA, ajouter aussi la nouvelle adresse à `ALLOWED_ORIGIN` du dossier `worker/`.
+L'outil d'audit garde ses audits dans l'iPad, adresse par adresse. **Avant de changer d'adresse, utiliser « Sauvegarder tout »** à l'ancienne, puis « Restaurer » à la nouvelle. Pour la synthèse par l'IA, ajouter aussi la nouvelle adresse à `ALLOWED_ORIGIN` du dossier `worker/`.

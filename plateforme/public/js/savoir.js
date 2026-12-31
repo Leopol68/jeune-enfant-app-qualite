@@ -8,7 +8,7 @@ export async function savoir(page, onglet = 'protocoles', cible) {
   const [{ fiches }, { questions }, d] = await Promise.all([api('GET', 'equipe/fiches'), api('GET', 'equipe/questions'), api('GET', 'equipe/accueil')]);
   const listeFiches = (q = '') => {
     const v = fiches.filter((f) => `${f.titre} ${f.theme} ${f.texte}`.toLowerCase().includes(q));
-    return v.length ? [...new Set(v.map((f) => f.theme))].map((t) => html`<section class="groupe"><h2>${t}</h2><ul class="liste-quiz">${v.filter((f) => f.theme === t).map((f) => html`<li><button data-a="lire" data-id="${f.id}"><span>${f.titre}</span>${ico('suite')}</button></li>`)}</ul></section>`) : html`<p class="vide">Aucune fiche ne correspond.</p>`;
+    return v.length ? [...new Set(v.map((f) => f.theme))].map((t) => html`<section class="groupe"><h2>${t}</h2><ul class="liste-quiz">${v.filter((f) => f.theme === t).map((f) => html`<li><button data-a="lire" data-id="${f.id}"><span>${f.titre}</span>${f.nouvelle ? html`<em class="nouveau">Nouveau</em>` : ''}${ico('suite')}</button></li>`)}</ul></section>`) : html`<p class="vide">Aucune fiche ne correspond.</p>`;
   };
   const vues = {
     protocoles: () => html`<div id="protocoles"></div>`,

@@ -14,6 +14,18 @@ La crèche d'une équipe vient de sa session, jamais de la requête : une équip
 
 L'outil d'audit (`web/`) est copié dans `/audits/` au moment de l'assemblage. L'onglet « Audits » d'une crèche l'ouvre sur cette crèche.
 
+## Documents transmis
+
+Une fiche écrite ou importée reste dans la bibliothèque d'Edith. Elle choisit les crèches qui la reçoivent, soit depuis une crèche (« Documents », plusieurs fiches à la fois), soit depuis la fiche (« Contenus »). Le serveur n'envoie à une équipe que ses fiches. Relier une fiche à une action de la crèche la transmet aussi. Les quiz restent communs à toutes les crèches.
+
+## Stocks, pharmacie et couches
+
+Trois stocks (`src/registres.js` pour les repas, `src/fournitures.js` pour la pharmacie et les couches). La direction nomme une personne responsable pour chacun. Toute l'équipe note les entrées et les sorties ; la responsable, la direction et Edith règlent la liste et les minimums. La vérification de la pharmacie est signée par la crèche, jamais par Edith. Un départ libère la place.
+
+La pharmacie ne contient que le matériel de la crèche : aucun nom d'enfant, aucun traitement.
+
+Le référentiel de départ (`src/pharmacie.js`) ne vient pas d'un document de la PMI du Haut-Rhin écrit pour les crèches : aucun n'a été trouvé en ligne le 31/12/2026. Il résume un guide publié sur alsace.eu pour les assistants maternels, et l'appli le dit. Edith le remplace dans « Contenus », pour toutes les crèches.
+
 ## Démarche qualité
 
 Quatre fonctions, dans `src/qualite.js` et le menu « Qualité » de la direction (« Actions » pour l'équipe, onglets d'une crèche pour Edith) :
@@ -39,7 +51,7 @@ npm run build && node demo/construire.mjs demo/parcours-exemple.json --site   # 
 - `migrations/` : base de données
 - la liste des protocoles est dans `src/protocoles.js`
 - `public/` : écrans ; `mascotte/` : mascotte 3D ; `demo/` : la même appli sur une base en mémoire
-- `tests/` : API, parcours complet (`e2e.mjs`), quatre fonctions qualité sur la démo construite (`demo.mjs`)
+- `tests/` : API, parcours complet (`e2e.mjs`), qualité, documents et stocks sur la démo construite (`demo.mjs`)
 
 ## Essayer sur son ordinateur
 

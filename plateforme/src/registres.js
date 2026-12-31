@@ -1,4 +1,5 @@
 // Registres d'hygiène d'une crèche : stocks et désinfection. « creche » est toujours fourni par l'appelant, après contrôle.
+import { estResponsable, rayon, responsables } from './fournitures.js';
 import { aujourdhui, date, introuvable, maintenant, parmi, refuser, texte, uid } from './outils.js';
 
 const JOUR = 86_400_000;
@@ -12,6 +13,9 @@ export function limiteReelle(p) { return p.limite_ouvert && p.limite_ouvert < p.
 
 export async function stock(methode, p, corps, db, creche, moi, gere) {
   const route = `${methode} ${p[0] ?? ''}`;
+  if (p[0] === 'responsables') return responsables(methode, p.slice(1), corps, db, creche, moi);
+  if (p[0] === 'rayon') return rayon(methode, p.slice(1), corps, db, creche, moi, gere);
+  gere ||= await estResponsable(db, creche, 'repas', moi); // la personne responsable règle aussi les minimums
   if (route === 'GET ') {
     const [s, m, c] = await Promise.all([
       db.prepare('SELECT * FROM stock WHERE creche_id = ? AND quantite > 0').bind(creche).all(),
@@ -28,7 +32,7 @@ export async function stock(methode, p, corps, db, creche, moi, gere) {
       const reste = memes.filter((y) => y.jours >= 0).reduce((t, y) => t + y.quantite, 0);
       return { ...x, reste, manque: Math.max(0, x.minimum - reste) };
     });
-    return { jour, produits, seuils, connus: c.results.map(({ recu_le, ...x }) => x).sort((a, b) => a.produit.localeCompare(b.produit, 'fr')) };
+    return { jour, gere, produits, seuils, connus: c.results.map(({ recu_le, ...x }) => x).sort((a, b) => a.produit.localeCompare(b.produit, 'fr')) };
   }
   if (route === 'GET historique') {
     const { results } = await db.prepare(`SELECT x.quantite, x.motif, x.le, x.par, s.produit, s.marque, s.fournisseur, s.lot, s.type_date, s.limite, s.recu_le
@@ -49,7 +53,7 @@ export async function stock(methode, p, corps, db, creche, moi, gere) {
     return { ajoutes: lignes.length };
   }
   if (route === 'PUT seuil') {
-    reserve(gere);
+    gere || refuser(403, 'Réservé à la direction et à la personne responsable de ce stock.');
     const produit = texte(corps.produit, 100, 'Produit'), minimum = entier(corps.minimum, 0, 999, 'Minimum');
     if (minimum) await db.prepare('INSERT INTO stock_seuils VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET minimum = ?3').bind(creche, produit, minimum).run();
     else await db.prepare('DELETE FROM stock_seuils WHERE creche_id = ? AND produit = ?').bind(creche, produit).run();

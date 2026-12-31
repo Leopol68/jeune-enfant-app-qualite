@@ -53,8 +53,27 @@ async function remplir() {
   for (let n = 1; n <= 12; n++) for (const [i, x] of t.filter((y) => y.frequence === 'jour').entries()) { const d = jour(-n); if ([0, 6].includes(new Date(d).getUTCDay())) continue; for (let f = 0; f < x.fois; f++) brut.run('INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, NULL, ?)', [crypto.randomUUID(), k.id, x.id, d, `${d}T${f ? 16 : 10}:${10 + i * 3}:00Z`, qui[(i + n) % 3], x.releve ? '3.4' : '']); }
   for (const i of [0, 1, 3]) await appel(k.acces['Inès'], 'POST', 'equipe/hygiene/passages', { tache: t[i].id });
   await appel(k.acces['Inès'], 'POST', 'equipe/questions', { texte: 'Un enfant refuse de s’asseoir à table depuis une semaine. On insiste ou on le laisse partir ?' });
+  // Edith a transmis une partie de sa bibliothèque.
+  await adm('PUT', `creches/${k.id}/fiches`, { ajouter: ['ex-fiche-1', 'ex-fiche-2', 'ex-fiche-5'] });
+  await remplirStocks(k, jour);
   await remplirQualite({ k, adm, jour });
   await creche('Les Renardeaux', 'Autre ville', { espece: 'renard', nom: 'Rosalie', couleur: '#e0752d', accessoire: 'noeud', teinte: '#2f8f78' }, [['Maya', 'equipe'], ['Jo', 'direction']], jour(-2), ['Mieux se répartir les tâches du matin']);
+}
+// Pharmacie, couches et responsables. Les couches n'en ont pas encore : c'est à Nora de nommer quelqu'un pendant l'essai.
+async function remplirStocks(k, jour) {
+  const nora = (m, c, x) => appel(jetons.nora, m, 'equipe/stock/' + c, x).then((r) => r.corps), { personnes } = await nora('GET', 'responsables');
+  for (const [rayon, qui] of [['repas', 'Inès'], ['pharmacie', 'Léa']]) await nora('PUT', 'responsables', { rayon, compte: personnes.find((p) => p.prenom === qui).id });
+  const { referentiel } = await nora('GET', 'rayon/pharmacie'), { depart } = await nora('GET', 'rayon/couches');
+  await nora('POST', 'rayon/pharmacie/articles', { articles: referentiel.articles }); await nora('POST', 'rayon/couches/articles', { articles: depart });
+  const remplir = async (rayon, f) => { for (const [i, a] of (await nora('GET', `rayon/${rayon}`)).articles.entries()) for (const [quantite, limite] of f(a, i)) if (quantite) await appel(k.acces['Inès'], 'POST', `equipe/stock/rayon/${rayon}/articles/${a.id}/entree`, { quantite, limite }); };
+  await remplir('pharmacie', (a) => (a.nom.startsWith('Sérum') ? [[8, jour(3)], [20, jour(400)]] : a.nom.startsWith('Compresses') ? [[25, jour(500)]] : a.nom.startsWith('Gel') ? [[2, jour(20)]] : a.nom.startsWith('Bande') ? [] : [[a.minimum]]));
+  await remplir('couches', (a, i) => [[[6, 9, 20, 16, 3, 4, 3][i]]]);
+  const { articles } = await nora('GET', 'rayon/couches');
+  brut.run("UPDATE articles_mouvements SET le = ? WHERE article_id IN (SELECT id FROM articles WHERE rayon = 'couches')", [`${jour(-28)}T09:00:00.000Z`]);
+  for (const [i, n] of [[1, 4], [2, 14], [3, 9], [4, 2]]) await appel(k.acces.Sofia, 'POST', `equipe/stock/rayon/couches/articles/${articles[i].id}/sortie`, { quantite: n });
+  brut.run("UPDATE articles_lots SET limite = ? WHERE limite = ?", [jour(-2), jour(3)]);
+  await appel(jetons.lea, 'POST', 'equipe/stock/rayon/pharmacie/controles', { regles: [0, 1, 2, 3, 4], note: '' });
+  brut.run("UPDATE pharmacie_controles SET le = ?, constat = json_set(constat, '$.manques', json('[]'))", [jour(-38)]);
 }
 // Actions, avis des familles, preuves et projet : tout passe par la vraie API, puis les dates sont reculées pour montrer une histoire.
 async function remplirQualite({ k, adm, jour }) {
@@ -88,7 +107,7 @@ async function remplirQualite({ k, adm, jour }) {
   await nora('PUT', V, { protocoles: ['R01', 'R02', 'R03', 'R04', 'R05'], version: jour(-120), revoir: jour(245), lieu }); await nora('PUT', V, { protocoles: ['P02', 'P04', 'P11', 'P12', 'P14'], version: jour(-400), revoir: jour(-35), lieu: 'Classeur bleu, cuisine' }); await nora('PUT', V, { protocoles: ['P01'], version: jour(-20), revoir: jour(345), lieu, texte });
   const { versions } = await nora('GET', V); for (const [n, qui] of ['Nora', 'Inès', 'Sofia', 'Camille', 'Léa'].entries()) for (const [i, v] of versions.entries()) if (v.protocole !== 'P01' ? (i + n) % 5 < (n < 2 ? 5 : 3) || (qui === 'Léa' && v.protocole[0] === 'P') : n < 2) await appel(k.acces[qui], 'POST', `equipe/${V}`, { protocole: v.protocole, version: v.version });
   brut.run('UPDATE attestations SET le = ? WHERE protocole <> ?', [`${jour(-60)}T13:00:00.000Z`, 'P01']); brut.run('UPDATE attestations SET le = ? WHERE protocole = ?', [`${jour(-12)}T13:00:00.000Z`, 'P01']);
-  const e = (nom, mois, n) => ({ nom, mois, prochaine: jour(n) }); await nora('POST', 'echeances', { echeances: [e('Vérification des extincteurs', 12, 200), e('Exercice d’évacuation', 6, 18), e('Contrôle de l’eau chaude (légionelles)', 12, -6), e('Trousse de secours et dates des produits', 3, 48), e('Document unique des risques professionnels', 12, 130)] });
+  const e = (nom, mois, n) => ({ nom, mois, prochaine: jour(n) }); await nora('POST', 'echeances', { echeances: [e('Vérification des extincteurs', 12, 200), e('Exercice d’évacuation', 6, 18), e('Contrôle de l’eau chaude (légionelles)', 12, -6), e('Document unique des risques professionnels', 12, 130)] });
   brut.run("INSERT INTO echeances_faites SELECT 'ex-' || id, id, creche_id, ?, 'Nora', 'Rapport n° 2214, société d’exemple' FROM echeances WHERE nom LIKE 'Vérif%'", [jour(-165)]);
   await nora('PUT', 'projet', { gestionnaire: 'Association d’exemple', adresse: '1 rue de l’Exemple, Ville exemple', places: '30', salaries: '11', direction: 'Nora', rythme: 'trimestre', prochaine: jour(340), ...(({ objectifs, participants }) => ({ objectifs, participants }))((await nora('GET', 'projet')).saisi) });
   // Un audit tout juste terminé, en attente chez Edith : à transformer en actions pendant l'essai.

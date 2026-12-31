@@ -24,13 +24,14 @@ try {
   await a.click('text=Contenus');
   await a.setInputFiles('[data-c=importer]', fichier('p.json', contenu)); await a.waitForSelector(`text=${contenu.parcours.titre}`);
   await a.setInputFiles('[data-c=importer]', fichier('q.json', quiz)); await a.waitForSelector('text=Quiz test');
-  await a.click('text=Écrire une fiche'); await a.fill('#ft', 'Ma fiche'); await a.fill('#fh', 'Repas'); await a.fill('#fx', 'Un texte.\n\n- un <b>point</b>'); await a.click('text=Publier aux équipes'); await a.waitForSelector('.membres >> text=Ma fiche');
+  await a.click('text=Écrire une fiche'); await a.fill('#ft', 'Ma fiche'); await a.fill('#fh', 'Repas'); await a.fill('#fx', 'Un texte.\n\n- un <b>point</b>'); await a.click('text=Enregistrer et choisir les crèches'); await a.waitForSelector('.membres >> text=Ma fiche');
   await photo(a, 'admin-contenus');
   await a.click('text=Mes crèches'); await a.click('text=Nouvelle crèche'); await a.fill('#nom', 'Les Ptits castors'); await a.click('button:has-text("Casquette")'); await a.click('button:has-text("Foulard")'); await photo(a, 'admin-nouvelle');
   await a.click('text=Créer la crèche'); await a.waitForSelector('text=Ajouter des personnes');
   const codes = async (noms, dir) => { await a.fill('#pre', noms); await a.check(`input[value=${dir ? 'direction' : 'equipe'}]`); await a.click('text=Créer les codes'); await a.waitForSelector('.codes li'); const c = await a.$$eval('.codes strong', (l) => l.map((x) => x.textContent)); if (!dir) await photo(a, 'admin-codes'); await a.click('[aria-label=Fermer]'); return c; };
   const secret = async (p, prenom, nouveau, pin = '2580', commun) => { await p.waitForSelector(`h1:has-text("Bonjour ${prenom}")`); await p.fill('#pin', pin); if (nouveau) await p.fill('#pin2', pin); if (commun) await p.check('[value=creche]'); await p.click('.carte-entree .bouton'); };
   const [cLea] = await codes('Léa\nInès'); const [cNora] = await codes('Nora', true);
+  await a.click('.sous-menu >> text=Documents'); await a.check('.choix-fiches input'); await a.click('.envoi .bouton'); await a.waitForSelector('text=1 sur 1 fiche');
   await a.click('.sous-menu >> text=Suivi'); await a.fill('#deb', new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10)); await a.fill('[name=o0]', 'Un adulte assis à chaque table'); await a.click('text=Lancer le parcours'); await a.waitForSelector('text=Séance par séance');
   await a.click('text=Noter ce que j’observe'); await a.click('.observer li:first-child button:has-text("Parfois")'); await a.waitForSelector('.observer [aria-pressed=true]'); await photo(a, 'admin-observer');
   // l'outil d'audit reste là, réservé aux admins

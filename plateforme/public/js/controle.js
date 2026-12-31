@@ -5,7 +5,7 @@ import { zonePdf } from './pdf.js';
 // Point de départ à adapter. Le rythme proposé n'est pas une règle : il dépend du bâtiment, du matériel et des textes applicables.
 const MODELE = [
   ['Vérification des extincteurs', 12], ['Exercice d’évacuation', 6], ['Exercice de mise en sûreté', 12], ['Vérification de l’installation électrique', 12], ['Vérification du chauffage et de la ventilation', 12],
-  ['Contrôle de l’eau chaude (légionelles)', 12], ['Contrôle des jeux extérieurs', 12], ['Trousse de secours et dates des produits', 3], ['Formation aux gestes d’urgence', 24], ['Document unique des risques professionnels', 12], ['Attestation d’assurance', 12], ['Règlement de fonctionnement relu', 60], ['Projet d’établissement relu', 60],
+  ['Contrôle de l’eau chaude (légionelles)', 12], ['Contrôle des jeux extérieurs', 12], ['Formation aux gestes d’urgence', 24], ['Document unique des risques professionnels', 12], ['Attestation d’assurance', 12], ['Règlement de fonctionnement relu', 60], ['Projet d’établissement relu', 60],
 ];
 const RYTHME = (m) => (m === 1 ? 'chaque mois' : m === 12 ? 'chaque année' : m % 12 === 0 ? `tous les ${m / 12} ans` : `tous les ${m} mois`);
 const PROCHE = 30;
@@ -14,13 +14,15 @@ export async function ecranControle(zone, ctx) {
   const d = await api('GET', `${ctx.base}/controle`), recharger = async () => { const y = scrollY; await ecranControle(zone, ctx); scrollTo(0, y); }, url = (s = '') => `${ctx.base}/echeances${s}`;
   const sans = d.protocoles.filter((p) => !p.version).length, vieux = d.protocoles.filter((p) => p.a_revoir).length, depasse = d.echeances.filter((e) => e.jours < 0).length, bientot = d.echeances.filter((e) => e.jours >= 0 && e.jours <= PROCHE).length;
   const manque = d.attendues - d.recues, ouvres = Array.from({ length: 30 }, (_, i) => new Date(Date.parse(d.jour) - i * 864e5).getUTCDay()).filter((j) => j && j < 6).length;
+  const ph = d.stocks.find((x) => x.id === 'pharmacie'), perimes = d.stocks.filter((x) => x !== ph).reduce((t, x) => t + x.perimes, 0), libres = d.stocks.filter((x) => !x.responsable);
   // [état, titre, détail, lien] ; « ok », « attention » ou « urgent »
   const points = [
     [sans ? 'urgent' : vieux ? 'attention' : 'ok', 'Protocoles', sans ? `${pluriel(sans, 'protocole')} sans version datée` : vieux ? `${pluriel(vieux, 'protocole')} à relire` : 'Tous datés et à jour', ctx.liens.protocoles],
     [!d.attendues ? 'attention' : manque ? 'attention' : 'ok', 'Lectures attestées', !d.attendues ? 'Datez d’abord vos protocoles' : manque ? `${d.recues} sur ${d.attendues} attendues` : 'Toute l’équipe a attesté', ctx.liens.protocoles],
     [depasse ? 'urgent' : bientot || !d.echeances.length ? 'attention' : 'ok', 'Échéances', !d.echeances.length ? 'Liste à créer' : depasse ? `${pluriel(depasse, 'date dépassée', 'dates dépassées')}` : bientot ? `${bientot} à prévoir ce mois-ci` : 'Tout est à jour', '*echeances'],
     [d.nettoyage.jours < ouvres / 2 ? 'attention' : 'ok', 'Registre de nettoyage', `Signé ${pluriel(d.nettoyage.jours, 'jour')} sur les 30 derniers`, ctx.liens.hygiene],
-    [d.perimes ? 'urgent' : 'ok', 'Stocks', d.perimes ? `${pluriel(d.perimes, 'produit')} à retirer` : 'Aucune date dépassée', ctx.liens.stocks],
+    [perimes ? 'urgent' : libres.length ? 'attention' : 'ok', 'Stocks', perimes ? `${pluriel(perimes, 'produit')} à retirer` : libres.length ? `${pluriel(libres.length, 'stock')} sans responsable` : 'Aucune date dépassée', `${ctx.liens.stocks}.${(perimes ? d.stocks.find((x) => x.perimes && x.id !== 'pharmacie') : libres[0])?.id ?? 'repas'}`],
+    [ph.perimes ? 'urgent' : !ph.utilise || ph.controle.a_faire || ph.manques ? 'attention' : 'ok', 'Pharmacie', !ph.utilise ? 'Liste à créer' : ph.perimes ? `${pluriel(ph.perimes, 'article périmé', 'articles périmés')}` : ph.controle.a_faire ? (ph.controle.dernier ? `Dernier point le ${dateCourte(ph.controle.dernier.le)}` : 'Premier point à faire') : ph.manques ? `${pluriel(ph.manques, 'article')} à racheter` : `Point fait le ${dateCourte(ph.controle.dernier.le)} par ${ph.controle.dernier.par}`, `${ctx.liens.stocks}.pharmacie`],
     [d.actions.retard ? 'urgent' : d.actions.total ? 'ok' : 'attention', 'Plan d’actions', d.actions.retard ? `${pluriel(d.actions.retard, 'action')} en retard` : d.actions.total ? `${d.actions.verifiees} en place sur ${d.actions.total}` : 'Encore vide', ctx.liens.actions],
     [!d.projet || d.projet.a_revoir ? 'attention' : 'ok', 'Projet d’évaluation', !d.projet ? 'Pas encore adopté' : d.projet.a_revoir ? 'Adopté il y a plus de cinq ans' : `Adopté le ${dateFr(d.projet.adopte_le, { day: 'numeric', month: 'long', year: 'numeric' })}`, ctx.liens.projet],
   ];

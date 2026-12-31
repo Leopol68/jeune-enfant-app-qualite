@@ -7,7 +7,8 @@ import { ecranActions, rattacher, vueARattacher } from '../js/actions.js';
 import { ecranControle } from '../js/controle.js';
 import { ecranFamilles } from '../js/familles.js';
 import { ecranProjet } from '../js/projet.js';
-import { ecranStock } from '../js/stock.js';
+import { ecranStocks } from '../js/fournitures.js';
+import { bibliotheque, ecranDocuments, reglagePharmacie } from './documents.js';
 import { ecranHygiene } from '../js/hygiene.js';
 import { sortir } from '../js/app.js';
 
@@ -17,7 +18,7 @@ const TEINTES = ['#ec7f37', '#2f8f78', '#f2b632', '#d8574a', '#4f7fc0', '#a86bb0
 const INITIALE = { espece: 'castor', nom: 'Gaston', couleur: '#9a5b34', accessoire: 'foulard', teinte: '#ec7f37' };
 
 export async function ouvrirAdmin(appli) {
-  const [r, id, onglet] = route(), actif = r === 'contenus' || (r === 'acces' && !sansComptes()) ? r : 'creches';
+  const [r, id, onglet, detail] = route(), actif = r === 'contenus' || (r === 'acces' && !sansComptes()) ? r : 'creches';
   afficher(appli, html`<div class="cadre admin"><nav class="menu" aria-label="Menu"><a class="marque" href="#creches"><span>Espace d’Edith</span></a>
       ${[['creches', 'maison', 'Mes crèches'], ['contenus', 'dossier', 'Contenus'], ...(sansComptes() ? [] : [['acces', 'cle', 'Accès']])].map(([x, i, t]) => html`<a class="onglet" href="#${x}" ${x === actif ? html`aria-current="page"` : ''}>${ico(i)}<span>${t}</span></a>`)}
       ${encadree() ? html`<button class="onglet" data-a="audits">${ico('audit')}<span>Mes audits</span></button>` : html`<a class="onglet" href="${sansComptes() ? 'audits/' : '/audits/'}">${ico('audit')}<span>Mes audits</span></a>`}
@@ -26,7 +27,7 @@ export async function ouvrirAdmin(appli) {
     sortir, audits: () => message('Dans la vraie appli, ce bouton ouvre votre outil d’audit actuel, avec toutes ses fonctions.') });
   const page = appli.querySelector('#page');
   if (r === 'nouvelle') return nouvelle(page);
-  if (r === 'creche' && id) return creche(page, id, onglet || 'suivi');
+  if (r === 'creche' && id) return creche(page, id, onglet || 'suivi', detail);
   return { creches, contenus, acces }[actif](page);
 }
 
@@ -76,9 +77,9 @@ function nouvelle(page) {
 // ---------- Une crèche ----------
 // Observer s'ouvre depuis Suivi, Mascotte depuis Réglages : le menu garde ce qui sert à chaque visite.
 const CACHES = { observer: 'suivi', mascotte: 'reglages' };
-const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', actions: 'Actions', familles: 'Familles', protocoles: 'Protocoles', controle: 'Dossier PMI', projet: 'Projet', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
-async function creche(page, id, onglet) {
-  const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
+const ONGLETS = { suivi: 'Suivi', observer: 'Observer', documents: 'Documents', audits: 'Audits', actions: 'Actions', familles: 'Familles', protocoles: 'Protocoles', controle: 'Dossier PMI', projet: 'Projet', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
+async function creche(page, id, onglet, detail) {
+  const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet, detail);
   const o = ONGLETS[onglet] && onglet !== 'audits' && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
   const tete = html`<header class="titre creche-tete">${vignette(k.mascotte)}<div><a class="texte" href="#creches">${ico('retour')} Mes crèches</a><h1>${k.nom}</h1></div></header>
     <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => !CACHES[x] && (x !== 'equipe' || !sansComptes())).map(([x, t]) => (x !== 'audits' ? html`<a href="#creche.${id}.${x}" ${x === (CACHES[o] ?? o) ? html`aria-current="page"` : ''}>${t}</a>` : encadree() ? '' : html`<a href="${sansComptes() ? 'audits/' : '/audits/'}#/creche/${[k.id, k.nom, k.ville].map(encodeURIComponent).join('/')}">${t}</a>`))}</nav><div id="vue"></div>`;
@@ -108,6 +109,7 @@ async function creche(page, id, onglet) {
     montrer('');
     return outil(page.querySelector('#vue'), { base, totaux: `${base}/protocoles`, role: 'admin', id, toutes, creche: k.nom, mascotte: k.mascotte, liens: { ...Object.fromEntries(['actions', 'familles', 'protocoles', 'projet', 'hygiene', 'stocks'].map((x) => [x, lien(x)])), equipe: lien('suivi'), audit: lien('actions') } });
   }
+  if (o === 'documents') { montrer(''); return ecranDocuments(page.querySelector('#vue'), { id, creche: k.nom }); }
   if (o === 'questions') {
     const { questions: l } = await api('GET', `${base}/questions`);
     return montrer(l.length ? html`<ul class="questions">${l.map((q) => html`<li class="bloc"><p><b>${q.prenom}</b>, le ${dateFr(q.le.slice(0, 10))}</p><p class="retenir">${q.texte}</p>${q.reponse ? html`<p class="reponse">${q.reponse}</p>` : html`<form data-f="repondre" data-id="${q.id}"><label for="r${q.id}">Votre réponse</label><textarea id="r${q.id}" name="reponse" rows="3" maxlength="2000" required placeholder="Une piste, une fiche à relire, ou « on en parle à ma prochaine visite »"></textarea><button class="bouton">Répondre à ${q.prenom}</button></form>`}</li>`)}</ul>`
@@ -117,7 +119,7 @@ async function creche(page, id, onglet) {
   }
   if (o === 'stocks' || o === 'hygiene') {
     montrer(''); const ctx = { base, creche: k.nom, gere: true, mascotte: k.mascotte, lecture: false, signer: false };
-    return o === 'stocks' ? ecranStock(page.querySelector('#vue'), ctx) : ecranHygiene(page.querySelector('#vue'), ctx);
+    return o === 'stocks' ? ecranStocks(page.querySelector('#vue'), { ...ctx, titre: false, lien: `creche.${id}.stocks` }, detail) : ecranHygiene(page.querySelector('#vue'), ctx);
   }
   if (o === 'mascotte') {
     let m = k.mascotte, regle;
@@ -136,20 +138,12 @@ async function creche(page, id, onglet) {
 }
 // ---------- Contenus et accès ----------
 async function contenus(page) {
-  const [{ contenus: l }, { fiches: toutes }] = await Promise.all([api('GET', 'admin/contenus'), api('GET', 'admin/fiches')]);
+  const { contenus: l } = await api('GET', 'admin/contenus');
   const bloc = (t, titre, u) => { const v = l.filter((c) => c.type === t); return html`<section class="bloc"><h2>${titre}</h2>${v.length ? html`<ul class="membres">${v.map((c) => html`<li><span><b>${c.titre}</b><small>${pluriel(c.taille, u)}, mis à jour le ${dateFr(c.maj.slice(0, 10))}</small></span></li>`)}</ul>` : html`<p class="note">Rien pour l’instant.</p>`}</section>`; };
-  afficher(page, html`<header class="titre avec-action"><div><h1>Contenus</h1><p>Votre savoir-faire, partagé avec toutes les crèches que vous accompagnez.</p></div><label class="bouton photo">${ico('plus')} Importer un fichier<input type="file" accept="application/json,.json" data-c="importer"></label></header><section class="bloc"><div class="entete"><h2>Mes fiches</h2><button class="texte" data-a="fiche">Écrire une fiche</button></div>${toutes.length ? html`<ul class="membres">${toutes.map((x) => html`<li><span><b>${x.titre}</b><small>${x.theme}</small></span><button class="texte" data-a="fiche" data-id="${x.id}">Modifier</button></li>`)}</ul>` : html`<p class="note">Vos conseils, vos repères, vos protocoles types : écrivez une fiche, elle apparaît aussitôt chez les équipes.</p>`}</section>${bloc('parcours', 'Parcours', 'séance')}${bloc('quiz', 'Quiz', 'question')}`, {
-    fiche: ({ id }) => {
-      const x = toutes.find((y) => y.id === id) ?? { id: crypto.randomUUID(), titre: '', theme: '', texte: '' };
-      const f = fenetre(id ? 'Modifier la fiche' : 'Nouvelle fiche', html`<form data-f="ok"><label for="ft">Titre</label><input id="ft" name="titre" value="${x.titre}" required maxlength="200"><label for="fh">Thème</label><input id="fh" name="theme" list="themes" value="${x.theme}" required maxlength="80" placeholder="Repas, sommeil, hygiène…"><datalist id="themes">${[...new Set(toutes.map((y) => y.theme))].map((t) => html`<option value="${t}">`)}</datalist>
-        <label for="fx">Texte</label><textarea id="fx" name="texte" rows="12" required maxlength="20000">${x.texte}</textarea><p class="note">Laissez une ligne vide entre deux paragraphes. Commencez une ligne par « # » pour un sous-titre, par « - » pour une liste.</p>
-        <div class="actions"><button class="bouton">Publier aux équipes</button>${id ? html`<button type="button" class="texte" data-a="supprimer">Supprimer</button>` : ''}</div></form>`, {
-        ok: async (d) => { await api('POST', 'admin/contenus', { format: 'fiches-eaje', fiches: [{ id: x.id, ...d }] }); f.fermer(); message('Fiche publiée.'); await contenus(page); },
-        supprimer: async () => { if (await confirmer('Supprimer cette fiche ?', 'Les équipes ne pourront plus la lire.', 'Supprimer')) { await api('DELETE', `admin/contenus/fiche/${x.id}`); f.fermer(); await contenus(page); } },
-      });
-    },
-    importer: async (c) => { const f = c.files[0]; c.value = ''; if (!f) return; let j; try { j = JSON.parse(await f.text()); } catch { throw new Error('Ce fichier n’est pas lisible.'); } const { importes } = await api('POST', 'admin/contenus', j); message(`${pluriel(importes, 'contenu importé', 'contenus importés')}.`); await contenus(page); },
+  afficher(page, html`<header class="titre avec-action"><div><h1>Contenus</h1><p>Votre savoir-faire. Vous choisissez les fiches que chaque crèche reçoit ; les quiz sont communs à toutes.</p></div><label class="bouton photo">${ico('plus')} Importer un fichier<input type="file" accept="application/json,.json" data-c="importer"></label></header><div id="fiches"></div><div id="pharmacie"></div>${bloc('parcours', 'Parcours', 'séance')}${bloc('quiz', 'Quiz', 'question')}`, {
+    importer: async (c) => { const f = c.files[0]; c.value = ''; if (!f) return; let j; try { j = JSON.parse(await f.text()); } catch { throw new Error('Ce fichier n’est pas lisible.'); } const { importes } = await api('POST', 'admin/contenus', j); await contenus(page); message(`${pluriel(importes, 'contenu importé', 'contenus importés')}.${j.format === 'fiches-eaje' ? ' Choisissez maintenant les crèches qui les reçoivent.' : ''}`); },
   });
+  await Promise.all([bibliotheque(page.querySelector('#fiches')), reglagePharmacie(page.querySelector('#pharmacie'))]);
 }
 async function acces(page) {
   const { admins, moi } = await api('GET', 'admin/admins');

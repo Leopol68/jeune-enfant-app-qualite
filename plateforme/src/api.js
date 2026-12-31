@@ -3,6 +3,7 @@
 import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, nouvelleCle, normaliserCode, verifierMotDePasse, verifierTemporaire } from './securite.js';
 import { Refus, aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
 import { GROUPES } from './protocoles.js';
+import { changerReferentiel } from './fournitures.js';
 import { hygiene, stock, verifierImages } from './registres.js';
 import { RUBRIQUES, avisPublic, compterActions, qualite } from './qualite.js';
 
@@ -237,7 +238,16 @@ const contenu = async (db, type, id) => {
   const r = await db.prepare('SELECT json FROM contenus WHERE type = ? AND id = ?').bind(type, id).first();
   return r && lire(r.json);
 };
-const fiches = async (db) => ({ fiches: (await db.prepare("SELECT json FROM contenus WHERE type = 'fiche' ORDER BY ordre, titre").all()).results.map((f) => lire(f.json)) });
+// La bibliothèque complète d'Edith, avec les crèches qui ont reçu chaque fiche. Une équipe ne reçoit que les siennes.
+const fiches = async (db) => {
+  const [f, t] = await Promise.all([db.prepare("SELECT json FROM contenus WHERE type = 'fiche' ORDER BY ordre, titre").all(), db.prepare('SELECT fiche_id, creche_id, le FROM fiches_creches').all()]);
+  return { fiches: f.results.map((x) => lire(x.json)).map((x) => ({ ...x, creches: t.results.filter((y) => y.fiche_id === x.id).map(({ creche_id: id, le }) => ({ id, le })) })) };
+};
+const fichesDe = async (db, creche) => ({ fiches: (await db.prepare("SELECT c.json, t.le FROM contenus c JOIN fiches_creches t ON t.fiche_id = c.id WHERE c.type = 'fiche' AND t.creche_id = ? ORDER BY c.ordre, c.titre").bind(creche).all()).results.map((f) => ({ ...lire(f.json), nouvelle: f.le >= ilYa(14) })) });
+const identifiants = (v) => (Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string') ? [...new Set(v)] : refuser(400, 'Liste invalide'));
+// Une fiche ou une crèche inconnue est ignorée : elle vient d'être supprimée ailleurs.
+const transmettre = (db, creche, fiche) => db.prepare("INSERT INTO fiches_creches SELECT k.id, c.id, ?3 FROM creches k, contenus c WHERE k.id = ?1 AND c.type = 'fiche' AND c.id = ?2 ON CONFLICT DO NOTHING").bind(creche, fiche, aujourdhui());
+const reprendre = (db, creche, fiche) => db.prepare('DELETE FROM fiches_creches WHERE creche_id = ? AND fiche_id = ?').bind(creche, fiche);
 const semaineDe = (debut) => Math.floor((Date.parse(aujourdhui()) - Date.parse(debut)) / (7 * JOUR)) + 1;
 const programme = (db, creche) => db.prepare('SELECT * FROM programmes WHERE creche_id = ? ORDER BY debut DESC LIMIT 1').bind(creche).first();
 
@@ -270,7 +280,7 @@ async function equipe(methode, p, corps, db, moi) {
     else await db.prepare('INSERT INTO protocoles VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET statut = ?3, maj = ?4').bind(moi.id, id, parmi(corps.statut, STATUTS, 'Réponse'), aujourdhui()).run();
     return { ok: true };
   }
-  if (route === 'GET fiches') return fiches(db);
+  if (route === 'GET fiches') return fichesDe(db, moi.creche_id);
   if (route === 'GET questions') return { questions: (await db.prepare('SELECT id, texte, le, reponse, repondu_le FROM questions WHERE creche_id = ? AND compte_id = ? ORDER BY le DESC LIMIT 50').bind(moi.creche_id, moi.id).all()).results };
   if (route === 'POST questions') {
     const { n } = await db.prepare('SELECT COUNT(*) AS n FROM questions WHERE compte_id = ? AND reponse IS NULL').bind(moi.id).first();
@@ -454,6 +464,11 @@ async function admin(methode, p, corps, db, moi) {
       const r = await db.prepare('UPDATE questions SET reponse = ?, repondu_le = ? WHERE id = ? AND creche_id = ?').bind(texte(corps.reponse, 2000, 'Réponse'), maintenant(), p[3], k.id).run();
       return r.meta.changes ? { ok: true } : introuvable();
     }
+    if (sous === 'PUT fiches') {
+      const requetes = [...identifiants(corps.ajouter ?? []).map((f) => transmettre(db, k.id, f)), ...identifiants(corps.retirer ?? []).map((f) => reprendre(db, k.id, f))];
+      if (requetes.length) await db.batch(requetes);
+      return { ok: true };
+    }
     if (sous === 'PUT programme') {
       const id = texte(corps.parcours, 40, 'Parcours');
       if (!await contenu(db, 'parcours', id)) introuvable();
@@ -476,8 +491,18 @@ async function admin(methode, p, corps, db, moi) {
     return { contenus: results.map(({ json, ...c }) => ({ ...c, taille: (lire(json, {}).questions || lire(json, {}).seances || []).length })) };
   }
   if (route === 'GET fiches') return fiches(db);
+  if (route === 'PUT fiches' && p[1]) {
+    const voulues = identifiants(corps.creches), { results } = await db.prepare('SELECT creche_id AS id FROM fiches_creches WHERE fiche_id = ?').bind(p[1]).all();
+    const requetes = [...voulues.map((id) => transmettre(db, id, p[1])), ...results.filter((x) => !voulues.includes(x.id)).map((x) => reprendre(db, x.id, p[1]))];
+    if (requetes.length) await db.batch(requetes);
+    return { ok: true };
+  }
+  if (p[0] === 'pharmacie') return changerReferentiel(methode, corps, db);
   if (route === 'POST contenus') return importer(db, corps);
-  if (route === 'DELETE contenus' && p[1] === 'fiche' && p[2]) { await db.prepare("DELETE FROM contenus WHERE type = 'fiche' AND id = ?").bind(p[2]).run(); return { ok: true }; }
+  if (route === 'DELETE contenus' && p[1] === 'fiche' && p[2]) {
+    await db.batch([db.prepare("DELETE FROM contenus WHERE type = 'fiche' AND id = ?").bind(p[2]), db.prepare('DELETE FROM fiches_creches WHERE fiche_id = ?').bind(p[2])]);
+    return { ok: true };
+  }
   if (route === 'GET admins') return { admins: (await db.prepare("SELECT id, prenom, email, vu, totp_actif AS protege, COALESCE(json_array_length(secours), 0) AS secours FROM comptes WHERE role = 'admin' ORDER BY prenom").all()).results, moi: moi.id };
   if (route === 'POST admins' && !p[1]) { await creerAdmin(db, corps); return { ok: true }; }
   if (route === 'DELETE admins' && p[1]) {

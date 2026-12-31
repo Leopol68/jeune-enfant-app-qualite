@@ -26,15 +26,14 @@ export async function ecranStock(page, ctx) {
     return html`${groupe('À jeter maintenant', v.filter(aJeter), 'urgent')}${groupe('Date de durabilité dépassée : à regarder avant usage', v.filter((p) => p.jours < 0 && !aJeter(p)), 'attention')}${groupe('À utiliser en premier', v.filter((p) => p.jours >= 0 && p.jours <= 2), 'attention')}${groupe('Cette semaine', reste.filter((p) => p.jours < 7))}${groupe('Plus tard', reste.filter((p) => p.jours >= 7))}`;
   };
   const manque = d.seuils.filter((s) => s.manque);
-  afficher(page, html`<header class="titre"><h1>Stocks</h1></header>
-    <div class="reception">${ia.active ? html`<label class="bouton grand photo">${ico('photo')} Photographier la livraison<input type="file" accept="image/*" multiple data-c="photos"></label>` : ''}
+  afficher(page, html`<div class="reception">${ia.active ? html`<label class="bouton grand photo">${ico('photo')} Photographier la livraison<input type="file" accept="image/*" multiple data-c="photos"></label>` : ''}
       <button class="bouton ${ia.active ? 'doux' : 'grand'}" data-a="saisir">${ico('plus')} Ajouter à la main</button>
       ${ia.active ? html`<small>Bons de livraison ou étiquettes, quatre photos à la fois. Il vous reste ${pluriel(Math.min(ia.jour, ia.mois), 'lecture')} aujourd’hui, ${ia.mois} pour la crèche ce mois-ci.</small>` : ctx.lecture ? html`<small>La lecture automatique des photos n’est pas activée.</small>` : ''}</div>
     ${d.produits.length ? html`<div class="filtres"><label class="recherche">${ico('chercher')}<input type="search" data-i="chercher" placeholder="Produit, marque ou numéro de lot" aria-label="Rechercher"></label>
       <div class="puces" role="group" aria-label="Emplacement">${[['', 'Tout'], ...Object.entries(LIEUX)].map(([v, t]) => html`<button data-a="lieu" data-v="${v}" aria-pressed="${v === ''}">${t}</button>`)}</div></div>`
       : bulle(ctx.mascotte, html`<p>Le stock est vide. Enregistrez une première livraison : je suivrai les dates pour vous.</p>`)}
     <div id="liste">${liste()}</div>
-    ${d.seuils.length || ctx.gere ? html`<section class="bloc"><div class="entete"><h2>À racheter</h2>${ctx.gere ? html`<button class="texte" data-a="seuil">Fixer un minimum</button>` : ''}</div>
+    ${d.seuils.length || d.gere ? html`<section class="bloc"><div class="entete"><h2>À racheter</h2>${d.gere ? html`<button class="texte" data-a="seuil">Fixer un minimum</button>` : ''}</div>
       ${manque.length ? html`<ul class="achats">${manque.map((s) => html`<li><b>${s.produit}</b><span>il en reste ${s.reste}, minimum ${s.minimum}</span></li>`)}</ul>` : html`<p class="note">${d.seuils.length ? 'Tous les minimums sont respectés.' : 'Fixez un minimum pour les produits à ne jamais manquer.'}</p>`}</section>` : ''}
     <button class="texte" data-a="historique">${ico('audit')} Historique et recherche de lot</button>`, {
     lieu: ({ v }, b) => { lieu = v; b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); afficher(page.querySelector('#liste'), liste()); },

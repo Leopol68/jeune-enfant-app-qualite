@@ -2,6 +2,7 @@
 // « creche » est toujours fourni par l'appelant, après contrôle. role : 'equipe', 'direction' ou 'admin'.
 import { aleatoire, empreinte } from './securite.js';
 import { aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
+import { resume } from './fournitures.js';
 import { GROUPES } from './protocoles.js';
 
 const JOUR = 86_400_000;
@@ -32,14 +33,14 @@ async function lireActions(db, creche) {
   const [a, j, c, gens] = await Promise.all([
     db.prepare('SELECT * FROM actions WHERE creche_id = ? ORDER BY echeance, cree').bind(creche).all(),
     db.prepare('SELECT j.action_id, j.le, j.par, j.quoi, j.note FROM actions_journal j JOIN actions a ON a.id = j.action_id WHERE a.creche_id = ? ORDER BY j.le, j.rowid').bind(creche).all(),
-    db.prepare("SELECT type, id, titre FROM contenus WHERE type IN ('quiz', 'fiche')").all(),
+    db.prepare("SELECT type, id, titre FROM contenus WHERE type = 'quiz' OR (type = 'fiche' AND id IN (SELECT fiche_id FROM fiches_creches WHERE creche_id = ?))").bind(creche).all(),
     prenoms(db, creche),
   ]);
   const titres = Object.fromEntries([...c.results.map((x) => [`${x.type}:${x.id}`, x.titre]), ...PROTOCOLES.map((x) => [`protocole:${x.id}`, x.titre])]), jour = aujourdhui();
   return a.results.map(({ creche_id, ...x }) => ({
     ...x, jours: Math.round((Date.parse(x.echeance) - Date.parse(jour)) / JOUR), retard: x.statut === 'a_faire' && x.echeance < jour,
     parti: Boolean(x.responsable) && x.responsable !== TOUS && !gens.includes(x.responsable),
-    ressource: titres[x.ressource] ? { cle: x.ressource, titre: titres[x.ressource] } : null, // une fiche supprimée ne laisse pas de lien mort
+    ressource: titres[x.ressource] ? { cle: x.ressource, titre: titres[x.ressource] } : null, // une fiche supprimée ou reprise ne laisse pas de lien mort
     journal: j.results.filter((y) => y.action_id === x.id).map(({ action_id, ...y }) => y),
   }));
 }
@@ -47,10 +48,15 @@ export async function compterActions(db, creche) {
   const r = await db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(statut = 'faite'), 0) AS a_verifier, COALESCE(SUM(statut = 'a_faire' AND echeance < ?), 0) AS retard FROM actions WHERE creche_id = ?").bind(aujourdhui(), creche).first();
   return r;
 }
-async function verifierRessource(db, cle) {
+async function verifierRessource(db, cle, creche, role) {
   if (!cle) return '';
   const [type, id] = String(cle).split(':');
   const bon = type === 'protocole' ? PROTOCOLES.some((x) => x.id === id) : ['quiz', 'fiche'].includes(type) && await db.prepare('SELECT 1 FROM contenus WHERE type = ? AND id = ?').bind(type, id ?? '').first();
+  // Edith peut relier n'importe quelle fiche : elle est alors transmise à la crèche. La direction choisit parmi celles qu'elle a reçues.
+  if (bon && type === 'fiche') {
+    if (role === 'admin') await db.prepare('INSERT INTO fiches_creches VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(creche, id, aujourdhui()).run();
+    else if (!await db.prepare('SELECT 1 FROM fiches_creches WHERE creche_id = ? AND fiche_id = ?').bind(creche, id).first()) refuser(400, 'Edith n’a pas transmis cette fiche à votre crèche.');
+  }
   return bon ? `${type}:${id}` : refuser(400, 'Cette formation n’existe plus. Choisissez-en une autre.');
 }
 const verifierResponsable = (v, gens, actuel) => { const r = facultatif(v, 40); return !r || r === TOUS || r === actuel || gens.includes(r) ? r : refuser(400, `${r} n’est pas dans l’équipe.`); };
@@ -65,7 +71,7 @@ async function preparerActions(db, creche, moi, liste, origineImposee) {
     const id = uid();
     requetes.push(db.prepare('INSERT INTO actions (id, creche_id, ref, origine, source, constat, titre, responsable, echeance, ressource, cree) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, creche, facultatif(x.ref, 120) || null, origineImposee ?? parmi(x.origine, ['familles', 'edith', 'direction'], 'Origine'), facultatif(x.source, 160), facultatif(x.constat, 1000),
-        texte(x.titre, 300, 'Action'), verifierResponsable(x.responsable, gens), date(x.echeance, 'Date'), await verifierRessource(db, x.ressource), maintenant()), noter(db, id, moi, 'creee'));
+        texte(x.titre, 300, 'Action'), verifierResponsable(x.responsable, gens), date(x.echeance, 'Date'), await verifierRessource(db, x.ressource, creche, moi.role), maintenant()), noter(db, id, moi, 'creee'));
   }
   return requetes;
 }
@@ -78,9 +84,9 @@ async function actions(methode, p, corps, db, creche, moi, role) {
   const gere = role !== 'equipe';
   if (methode === 'GET' && !p[0]) {
     const [liste, gens] = await Promise.all([lireActions(db, creche), prenoms(db, creche)]);
-    const c = gere ? (await db.prepare("SELECT type, id, titre, json FROM contenus WHERE type IN ('quiz', 'fiche') ORDER BY type, titre").all()).results : [];
+    const c = gere ? (await db.prepare("SELECT c.type, c.id, c.titre, c.json, c.type = 'quiz' OR t.fiche_id IS NOT NULL AS transmise FROM contenus c LEFT JOIN fiches_creches t ON t.fiche_id = c.id AND c.type = 'fiche' AND t.creche_id = ? WHERE c.type IN ('quiz', 'fiche') ORDER BY c.type, c.titre").bind(creche).all()).results.filter((x) => x.transmise || role === 'admin') : [];
     return { jour: aujourdhui(), role, moi: moi.prenom, actions: liste, personnes: gere ? gens : [],
-      formations: gere ? [...c.map((x) => ({ cle: `${x.type}:${x.id}`, type: x.type, titre: x.titre, theme: lire(x.json, {}).theme ?? '' })), ...PROTOCOLES.map((x) => ({ cle: `protocole:${x.id}`, type: 'protocole', titre: x.titre, theme: '' }))] : [] };
+      formations: gere ? [...c.map((x) => ({ cle: `${x.type}:${x.id}`, type: x.type, titre: x.titre, theme: lire(x.json, {}).theme ?? '', transmise: Boolean(x.transmise) })), ...PROTOCOLES.map((x) => ({ cle: `protocole:${x.id}`, type: 'protocole', titre: x.titre, theme: '' }))] : [] };
   }
   if (methode === 'POST' && !p[0]) {
     // La direction ajoute ses propres actions ; elle ne peut pas les signer du nom d'Edith.
@@ -96,7 +102,7 @@ async function actions(methode, p, corps, db, creche, moi, role) {
     const titre = mien && 'titre' in corps ? texte(corps.titre, 300, 'Action') : a.titre;
     const responsable = 'responsable' in corps ? verifierResponsable(corps.responsable, await prenoms(db, creche), a.responsable) : a.responsable;
     const echeance = 'echeance' in corps ? date(corps.echeance, 'Date') : a.echeance;
-    const ressource = 'ressource' in corps && corps.ressource !== a.ressource ? await verifierRessource(db, corps.ressource) : a.ressource;
+    const ressource = 'ressource' in corps && corps.ressource !== a.ressource ? await verifierRessource(db, corps.ressource, creche, role) : a.ressource;
     const fr = (j) => j.split('-').reverse().join('/'), notes = [];
     if (titre !== a.titre) notes.push('texte modifié');
     if (responsable !== a.responsable) notes.push(responsable ? `confiée à ${responsable === TOUS ? 'toute l’équipe' : responsable}` : 'responsable retiré');
@@ -283,7 +289,7 @@ async function controle(methode, p, corps, db, creche) {
   const [v, e, actionsListe, n, s, pr] = await Promise.all([
     lireVersions(db, creche), lireEcheances(db, creche), lireActions(db, creche),
     db.prepare('SELECT COUNT(*) AS passages, COUNT(DISTINCT jour) AS jours FROM passages WHERE creche_id = ? AND jour >= ?').bind(creche, depuis).first(),
-    db.prepare('SELECT COUNT(*) AS n FROM stock WHERE creche_id = ? AND quantite > 0 AND MIN(limite, COALESCE(limite_ouvert, limite)) < ?').bind(creche, jour).first(),
+    resume(db, creche),
     db.prepare('SELECT adopte_le FROM projets_versions WHERE creche_id = ? ORDER BY adopte_le DESC, cree DESC LIMIT 1').bind(creche).first(),
   ]);
   const protocoles = PROTOCOLES.map((x) => {
@@ -292,7 +298,7 @@ async function controle(methode, p, corps, db, creche) {
     return { ...x, version: w.version, lieu: w.lieu || 'Dans l’application', revoir: w.revoir, a_revoir: w.revoir < jour, lus: l.map(({ prenom, le }) => ({ prenom, le })) };
   });
   const attendues = protocoles.filter((x) => x.version).length * v.membres.length, recues = protocoles.reduce((t, x) => t + (x.lus?.length ?? 0), 0);
-  return { jour, depuis, membres: v.membres.length, protocoles, attendues, recues, echeances: e, nettoyage: n, perimes: s.n,
+  return { jour, depuis, membres: v.membres.length, protocoles, attendues, recues, echeances: e, nettoyage: n, stocks: s,
     actions: { total: actionsListe.length, retard: actionsListe.filter((x) => x.retard).length, verifiees: actionsListe.filter((x) => x.statut === 'verifiee').length, a_verifier: actionsListe.filter((x) => x.statut === 'faite').length }, projet: pr && { adopte_le: pr.adopte_le, a_revoir: plusMois(pr.adopte_le, 60) < jour } };
 }
 

@@ -6,6 +6,7 @@ import { ecranControle } from './controle.js';
 import { ecranFamilles } from './familles.js';
 import { ecranProjet } from './projet.js';
 import { ecranProtocolesGestion } from './protocoles.js';
+import { tuilesStocks } from './fournitures.js';
 import { NIVEAUX, vueSuivi } from './suivi.js';
 
 const masc = () => etat.moi.creche.mascotte;
@@ -26,7 +27,7 @@ function prochaine(d) {
 
 export async function accueil(page, sortir) {
   const gere = etat.moi.compte.role === 'direction';
-  const [d, s, h, pr, ac, at, co] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene'), api('GET', 'equipe/protocoles'), api('GET', 'equipe/actions'), api('GET', 'equipe/attestations'), gere ? api('GET', 'equipe/controle') : null]);
+  const [d, s, h, pr, ac, at, st, co] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene'), api('GET', 'equipe/protocoles'), api('GET', 'equipe/actions'), api('GET', 'equipe/attestations'), api('GET', 'equipe/stock/responsables'), gere ? api('GET', 'equipe/controle') : null]);
   const nbProt = pr.groupes.reduce((t, g) => t + g.protocoles.length, 0), dits = Object.keys(pr.statuts).length, inconnus = Object.values(pr.statuts).filter((x) => x === 'non_connu').length;
   const ouvertes = ac.actions.filter((a) => a.statut === 'a_faire'), miennes = ouvertes.filter((a) => gere || a.responsable === ac.moi || a.responsable === TOUS), retard = miennes.filter((a) => a.retard).length, aConfier = gere ? ouvertes.filter((a) => !a.responsable).length : 0, aLire = at.versions.filter((v) => !v.atteste).length;
   const dates = co?.echeances.filter((e) => e.jours <= 30) ?? [], depassees = dates.filter((e) => e.jours < 0).length;
@@ -40,6 +41,7 @@ export async function accueil(page, sortir) {
       : p ? html`<a class="bouton grand" href="#${p.lien}">${p.bouton} ${ico('suite')}</a>${p.duree ? html`<small>${p.duree}</small>` : ''}` : ''}</div></section>
     <div class="aujourdhui">
       <a class="etat-jour ${jeter ? 'urgent' : vite ? 'attention' : ''}" href="#stocks">${ico('stock')}<span><b>${jeter ? `${pluriel(jeter, 'produit')} à retirer` : vite ? `${pluriel(vite, 'produit')} à utiliser vite` : s.produits.length ? 'Stocks à jour' : 'Aucun produit enregistré'}</b><small>${jeter ? 'Date limite dépassée' : vite ? 'Dans les deux jours' : s.produits.length ? 'Rien d’urgent' : 'Ajoutez votre première livraison'}</small></span>${ico('suite')}</a>
+      ${tuilesStocks(st.rayons, gere)}
       <a class="etat-jour" href="#hygiene">${ico('propre')}<span><b>${total ? (faits >= total ? 'Nettoyage du jour terminé' : `Nettoyage : ${faits} sur ${total}`) : 'Nettoyage à organiser'}</b><small>${total ? (faits >= total ? 'Merci à toute l’équipe' : `Encore ${pluriel(total - faits, 'passage')} aujourd’hui`) : 'La direction peut créer la liste'}</small></span>${ico('suite')}</a>
       ${ac.actions.length ? html`<a class="etat-jour ${retard ? 'urgent' : miennes.length && miennes[0].jours <= 7 ? 'attention' : ''}" href="#${gere ? 'qualite.actions' : 'actions'}">${ico('drapeau')}<span><b>${retard ? `${pluriel(retard, 'action')} en retard` : aConfier ? `${pluriel(aConfier, 'action')} à confier` : miennes.length ? (gere ? `${pluriel(miennes.length, 'action')} en cours` : `${pluriel(miennes.length, 'action')} pour vous`) : 'Actions à jour'}</b><small>${miennes.length ? `La prochaine : ${dateFr(miennes[0].echeance)}` : 'Rien à faire de votre côté'}</small></span>${ico('suite')}</a>` : ''}
       ${dates.length ? html`<a class="etat-jour ${depassees ? 'urgent' : 'attention'}" href="#qualite.controle">${ico('calendrier')}<span><b>${depassees ? `${pluriel(depassees, 'échéance')} en retard` : `${pluriel(dates.length, 'échéance')} à prévoir`}</b><small>${dates[0].nom}</small></span>${ico('suite')}</a>` : ''}

@@ -2,7 +2,7 @@
 import { afficher, aller, api, ecouterRoutes, etat, html, ico, imprimer, mascotte3d, message, nettoyer, route, sansComptes, vignette } from './outils.js';
 import * as equipe from './equipe.js';
 import { savoir } from './savoir.js';
-import { ecranStock } from './stock.js';
+import { ecranStocks } from './fournitures.js';
 import { ecranHygiene } from './hygiene.js';
 import { ecranAvis } from './familles.js';
 
@@ -160,7 +160,7 @@ async function ouvrirEquipe(r, ici) {
     <main id="page"><p class="chargement">Un instant…</p></main></div>`, { sortir });
   const page = appli.querySelector('#page'), gere = compte.role === 'direction';
   if (actif === 'accueil') await equipe.accueil(page, sortir);
-  else if (actif === 'stocks') await ecranStock(page, { base: 'equipe', creche: etat.moi.creche.nom, gere, lecture: true, mascotte: m });
+  else if (actif === 'stocks') await ecranStocks(page, { base: 'equipe', lien: 'stocks', creche: etat.moi.creche.nom, lecture: true, mascotte: m }, route()[1]);
   else if (actif === 'hygiene') await ecranHygiene(page, { base: 'equipe', creche: etat.moi.creche.nom, gere, mascotte: m, signer: true });
   else if (actif === 'savoir') await savoir(page, r === 'quiz' ? 'quiz' : route()[1], route()[2]);
   else if (actif === 'actions') await equipe.mesActions(page);

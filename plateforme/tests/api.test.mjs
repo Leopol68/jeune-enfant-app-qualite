@@ -292,6 +292,7 @@ test('protocoles : réponse personnelle modifiable, seuls les totaux remontent, 
 test('fiches d’Edith : lisibles par les équipes, modifiables par les admins', async () => {
   const f = { format: 'fiches-eaje', fiches: [{ id: 'f1', titre: 'T', theme: 'Repas', texte: 'Texte' }] };
   await refus(403, 'POST', 'admin/contenus', f, A.direction); await ok('POST', 'admin/contenus', f, admin);
+  await ok('PUT', 'admin/fiches/f1/creches', { creches: [A.id] }, admin);
   assert.equal((await ok('GET', 'equipe/fiches', undefined, A.equipe)).fiches[0].titre, 'T');
   await ok('DELETE', 'admin/contenus/fiche/f1', {}, admin);
   assert.equal((await ok('GET', 'equipe/fiches', undefined, A.equipe)).fiches.length, 0);
@@ -426,4 +427,79 @@ test('projet d’évaluation : rempli par les données, adopté complet, puis fi
   const { versions } = await p(), v = await ok('GET', `equipe/projet/versions/${versions[0].id}`, undefined, A.direction); assert.deepEqual([v.saisi.gestionnaire, v.plan.length, v.evaluation.moyenne, v.adopte_le], ['G', 2, 2.5, jourP(0)]);
   await refus(404, 'GET', `equipe/projet/versions/${versions[0].id}`, undefined, B.direction); assert.equal((await p(B.direction)).versions.length, 0);
   await ok('DELETE', `admin/creches/${A.id}`, { confirmation: 'A' }, admin); for (const t of ['actions', 'actions_journal', 'evaluations', 'projets', 'projets_versions']) assert.equal(brut.exec(`SELECT COUNT(*) FROM ${t}`)[0].values[0][0], 0, t);
+});
+
+test('documents : une crèche ne lit que les fiches qu’Edith lui transmet', async () => {
+  const fiche = (id) => ({ id, titre: 'T ' + id, theme: 'Repas', texte: 'Texte' }), lues = async (j) => (await ok('GET', 'equipe/fiches', undefined, j)).fiches.map((f) => f.id);
+  await ok('POST', 'admin/contenus', { format: 'fiches-eaje', fiches: ['f1', 'f2', 'f3'].map(fiche) }, admin);
+  assert.deepEqual(await lues(A.equipe), [], 'rien ne part sans choix d’Edith');
+  await ok('PUT', `admin/creches/${A.id}/fiches`, { ajouter: ['f1', 'f2', 'inconnue'] }, admin); await ok('PUT', 'admin/fiches/f3/creches', { creches: [A.id, B.id, 'inconnue'] }, admin);
+  assert.deepEqual(await lues(A.equipe), ['f1', 'f2', 'f3']); assert.deepEqual(await lues(B.direction), ['f3']);
+  await ok('PUT', `admin/creches/${A.id}/fiches`, { retirer: ['f1'] }, admin); await ok('PUT', 'admin/fiches/f3/creches', { creches: [B.id] }, admin);
+  assert.deepEqual(await lues(A.equipe), ['f2']); assert.deepEqual(await lues(B.equipe), ['f3']);
+  await refus(403, 'PUT', `admin/creches/${A.id}/fiches`, { ajouter: ['f1'] }, A.direction); await refus(403, 'PUT', 'admin/fiches/f1/creches', { creches: [A.id] }, A.direction); await refus(403, 'GET', 'admin/fiches', undefined, A.direction);
+  // modifier une fiche garde ses destinataires ; la relier à une action la transmet
+  await ok('POST', 'admin/contenus', { format: 'fiches-eaje', fiches: [fiche('f2')] }, admin); assert.deepEqual(await lues(A.equipe), ['f2']);
+  const action = { titre: 'Agir', responsable: '', echeance: demain(9), ressource: 'fiche:f1' };
+  await refus(400, 'POST', 'equipe/actions', action, A.direction);
+  assert.equal((await ok('GET', 'equipe/actions', undefined, A.direction)).formations.some((f) => f.cle === 'fiche:f1'), false);
+  await ok('POST', `admin/creches/${A.id}/actions`, action, admin); assert.deepEqual(await lues(A.equipe), ['f1', 'f2']);
+  await ok('PUT', `admin/creches/${A.id}/fiches`, { retirer: ['f1'] }, admin); assert.equal((await ok('GET', 'equipe/actions', undefined, A.equipe)).actions[0].ressource, null, 'pas de lien mort');
+  await ok('DELETE', 'admin/contenus/fiche/f3', {}, admin); assert.equal(brut.exec("SELECT COUNT(*) FROM fiches_creches WHERE fiche_id = 'f3'")[0].values[0][0], 0);
+});
+
+test('mise à jour : les fiches déjà publiées restent lisibles partout', () => {
+  const b = new SQL.Database(), f = readdirSync(MIGRATIONS).sort().map((x) => readFileSync(new URL(x, MIGRATIONS), 'utf8'));
+  b.run(f[0]); b.run(f[1]); b.run("INSERT INTO creches (id, nom, mascotte, cree) VALUES ('k', 'K', '{}', '2026'); INSERT INTO contenus VALUES ('fiche', 'f', 0, 'T', '{}', '2026-12-01T10:00:00Z'), ('quiz', 'q', 0, 'Q', '{}', '2026')"); b.run(f[2]);
+  assert.deepEqual(b.exec('SELECT * FROM fiches_creches')[0].values, [['k', 'f', '2026-12-01']]);
+});
+
+test('responsables de stock : nommées par la direction seulement, libérées au départ', async () => {
+  const R = 'equipe/stock/responsables', lire = async (j) => (await ok('GET', R, undefined, j)), b = (await ok('GET', R, undefined, B.direction)).personnes[0];
+  assert.deepEqual((await lire(A.equipe)).personnes, []);
+  await refus(403, 'PUT', R, { rayon: 'repas', compte: A.membre }, A.equipe); await refus(403, 'PUT', `admin/creches/${A.id}/stock/responsables`, { rayon: 'repas', compte: A.membre }, admin);
+  await refus(400, 'PUT', R, { rayon: 'repas', compte: b.id }, A.direction); await refus(400, 'PUT', R, { rayon: 'x', compte: A.membre }, A.direction);
+  await ok('PUT', R, { rayon: 'repas', compte: A.membre }, A.direction); await ok('PUT', R, { rayon: 'pharmacie', compte: A.membre }, A.direction);
+  assert.deepEqual((await lire(A.equipe)).rayons.map((x) => x.moi), [true, true, false]);
+  // la responsable règle son stock, pas celui des autres
+  await ok('PUT', 'equipe/stock/seuil', { produit: 'Lait', minimum: 2 }, A.equipe);
+  await ok('POST', 'equipe/stock/rayon/pharmacie/articles', { articles: [{ nom: 'Compresses', minimum: 2 }] }, A.equipe); await refus(403, 'POST', 'equipe/stock/rayon/couches/articles', { articles: [{ nom: 'Taille 4', minimum: 2 }] }, A.equipe);
+  assert.equal((await ok('GET', `admin/creches/${A.id}/stock/responsables`, undefined, admin)).rayons[0].responsable.prenom, 'Léa');
+  await ok('DELETE', `direction/membres/${A.membre}`, {}, A.direction); assert.equal((await lire(A.direction)).rayons.filter((x) => x.responsable).length, 0);
+});
+
+test('pharmacie : périmé jamais compté, sortie par date, vérification signée', async () => {
+  const P = 'equipe/stock/rayon/pharmacie', d = async () => ok('GET', P, undefined, A.equipe);
+  assert.equal((await d()).referentiel.valide, false);
+  await refus(403, 'POST', `${P}/articles`, { articles: [{ nom: 'Compresses', minimum: 5 }] }, A.equipe); await refus(409, 'POST', `${P}/controles`, { regles: [] }, A.direction);
+  await ok('POST', `${P}/articles`, { articles: [{ nom: 'Compresses', minimum: 5 }] }, A.direction); await refus(409, 'POST', `${P}/articles`, { articles: [{ nom: 'compresses ', minimum: 5 }] }, A.direction);
+  const id = (await d()).articles[0].id, a = `${P}/articles/${id}`;
+  await refus(400, 'POST', `${a}/entree`, { quantite: 2, limite: demain(-3) }, A.equipe); await refus(400, 'POST', `${a}/entree`, { quantite: 0 }, A.equipe); await refus(404, 'POST', `${a}/entree`, { quantite: 1 }, B.equipe);
+  await ok('POST', `${a}/entree`, { quantite: 4, limite: demain(90) }, A.equipe); await ok('POST', `${a}/entree`, { quantite: 3, limite: demain(10) }, A.equipe); await ok('POST', `${a}/entree`, { quantite: 2, limite: demain(5) }, A.equipe);
+  brut.run('UPDATE articles_lots SET limite = ? WHERE quantite = 2', [demain(-2)]);
+  let x = (await d()).articles[0]; assert.deepEqual([x.total, x.perimes, x.manque, x.proche], [7, 1, 0, true]);
+  await refus(409, 'POST', `${a}/sortie`, { quantite: 8 }, A.equipe); await ok('POST', `${a}/sortie`, { quantite: 4 }, A.equipe);
+  x = (await d()).articles[0]; assert.deepEqual(x.lots.map((l) => l.quantite), [2, 3], 'la date la plus proche part d’abord, le périmé reste à jeter'); assert.equal(x.manque, 2);
+  await refus(403, 'POST', `${P}/controles`, { regles: [0] }, A.equipe); await refus(403, 'POST', `admin/creches/${A.id}/stock/rayon/pharmacie/controles`, { regles: [0] }, admin); await ok('POST', `${P}/controles`, { regles: [0], note: 'x' }, A.direction);
+  await ok('POST', `${a}/jeter`, { lot: x.lots[0].id }, A.equipe);
+  const f = await d(); assert.deepEqual([f.controle.a_faire, f.controles[0].constat.perimes, f.controles[0].constat.regles[1].ok, f.articles[0].perimes], [false, ['Compresses'], false, 0]);
+  assert.equal((await ok('GET', `${P}/historique`, undefined, A.equipe)).mouvements.length, 5);
+  const c = (await ok('GET', 'equipe/controle', undefined, A.direction)).stocks.find((s) => s.id === 'pharmacie'); assert.deepEqual([c.manques, c.controle.a_faire], [1, false]);
+  assert.deepEqual((await ok('GET', P, undefined, B.equipe)).articles, []);
+});
+
+test('pharmacie : Edith remplace le référentiel pour toutes les crèches', async () => {
+  const r = { titre: 'PMI', source: 'Document X', valide: true, mois: 2, regles: ['Rangée'], articles: [{ nom: 'Gants', minimum: 1 }] };
+  await refus(403, 'PUT', 'admin/pharmacie', r, A.direction); await refus(400, 'PUT', 'admin/pharmacie', { ...r, articles: [...r.articles, { nom: 'gants', minimum: 1 }] }, admin); await refus(400, 'PUT', 'admin/pharmacie', { ...r, source: '' }, admin);
+  await ok('PUT', 'admin/pharmacie', r, admin); const d = await ok('GET', 'equipe/stock/rayon/pharmacie', undefined, A.equipe); assert.deepEqual([d.referentiel.titre, d.absents.length, d.referentiel.mois], ['PMI', 1, 2]);
+  await ok('DELETE', 'admin/pharmacie', {}, admin); assert.equal((await ok('GET', 'admin/pharmacie', undefined, admin)).referentiel.valide, false);
+});
+
+test('couches : comptage et jours d’avance', async () => {
+  const P = 'equipe/stock/rayon/couches'; await ok('POST', `${P}/articles`, { articles: [{ nom: 'Taille 4', minimum: 3 }] }, A.direction);
+  const lire = async () => (await ok('GET', P, undefined, A.equipe)).articles[0], a = `${P}/articles/${(await lire()).id}`;
+  await ok('POST', `${a}/entree`, { quantite: 20 }, A.equipe); assert.equal((await lire()).autonomie, null, 'pas de prévision sans recul');
+  brut.run('UPDATE articles_mouvements SET le = ?', [new Date(Date.now() - 14 * 864e5).toISOString()]);
+  assert.equal((await ok('POST', `${a}/compter`, { quantite: 6 }, A.equipe)).ecart, -14); assert.deepEqual([(await lire()).total, (await lire()).autonomie], [6, 6]);
+  await ok('POST', `${a}/compter`, { quantite: 8 }, A.equipe); assert.equal((await lire()).total, 8); await refus(400, 'POST', `${a}/compter`, { quantite: -1 }, A.equipe);
 });

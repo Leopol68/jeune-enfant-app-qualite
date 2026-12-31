@@ -1,0 +1,13 @@
+[
+  { "format": "quiz-eaje", "quiz": [
+    { "id": "ex-mains", "titre": "Exemple : le lavage des mains", "questions": [
+      { "question": "À quel moment se laver les mains ?", "choix": ["Seulement quand elles sont sales", "Avant le repas et après chaque change", "Une fois à l’arrivée"], "reponse": 1, "precision": "Et aussi après un mouchage, un passage aux toilettes ou le retour du jardin." },
+      { "question": "Le gel hydroalcoolique remplace-t-il le savon sur des mains visiblement sales ?", "choix": ["Oui", "Non"], "reponse": 1, "precision": "Sur des mains souillées, on lave d’abord à l’eau et au savon." },
+      { "question": "Que fait-on des bagues et des bracelets ?", "choix": ["On les retire", "On les lave en même temps"], "reponse": 0, "precision": "Ils gênent le lavage et peuvent retenir les microbes." } ] },
+    { "id": "ex-dates", "titre": "Exemple : lire une date limite", "questions": [
+      { "question": "Que veut dire DLC ?", "choix": ["Date limite de consommation", "Date de livraison conseillée"], "reponse": 0, "precision": "Après cette date, on jette, même si le produit semble bon." },
+      { "question": "Un yaourt porte une DDM ou une DLC ?", "choix": ["DLC", "DDM"], "reponse": 0, "precision": "Les produits frais portent une DLC : « à consommer jusqu’au »." } ] } ] },
+  { "format": "fiches-eaje", "fiches": [
+    { "id": "ex-fiche-1", "theme": "Repas", "titre": "Exemple : préparer une desserte", "texte": "Cette fiche est un exemple. Edith écrira les siennes dans son espace, avec ses mots.\n\n# À poser sur la desserte\n\n- Cuillères et verres de rechange\n- Serviettes et éponge propre\n- Carafe d’eau\n- Plats de service adaptés aux petites mains\n\n# Pourquoi\n\nTout ce qui est à portée de main évite de se lever, et laisse l’adulte disponible." },
+    { "id": "ex-fiche-2", "theme": "Accueil", "titre": "Exemple : accueillir un parent pressé", "texte": "Cette fiche est un exemple, à remplacer par une fiche d’Edith.\n\n- Saluer l’enfant par son prénom, à sa hauteur\n- Demander une seule chose : « Comment s’est passée la nuit ? »\n- Dire au revoir ensemble, même en trente secondes" } ] }
+]

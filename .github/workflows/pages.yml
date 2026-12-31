@@ -3,7 +3,7 @@ name: Déploiement GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'plateforme/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,9 +23,15 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Version de démonstration, sans comptes : contenus d'exemple et outil d'audit dans /audits/
+      - run: npm ci && npm run build && npm test && node demo/construire.mjs demo/parcours-exemple.json --site
+        working-directory: plateforme
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: plateforme/demo/sortie
       - id: deployment
         uses: actions/deploy-pages@v4

@@ -1,3 +1,9 @@
 node_modules/
 tests/out/
 .DS_Store
+plateforme/public/gen/
+plateforme/public/audits/
+plateforme/demo/sortie/
+.wrangler/
+.dev.vars
+plateforme/tests/out/

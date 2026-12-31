@@ -1,0 +1,5 @@
+#roles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 16px; background: #fff; font-size: .95rem; } #roles span { font-weight: 700; } #roles small { color: var(--doux); }
+#roles button { min-height: 44px; padding: 4px 14px; border-radius: 999px; background: var(--rive); font-weight: 700; } #roles button[aria-pressed=true] { background: var(--pin); color: #fff; }
+@media (max-width: 640px) { #roles span { display: none; } #roles { padding: 6px 10px; } #roles button { padding: 4px 11px; } #roles small { font-size: .82rem; } }
+@media (min-width: 820px) { .menu { height: calc(100dvh - 60px); } }
+#roles .lien { min-height: 0; padding: 4px 0; background: none; font-size: inherit; text-decoration: underline; } #roles small span { font-weight: inherit; display: inline; } @media print { #roles { display: none; } }

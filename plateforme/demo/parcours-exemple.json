@@ -1,0 +1,23 @@
+{ "format": "parcours-eaje", "parcours": { "id": "accueil-exemple", "titre": "Exemple : l’accueil du matin", "semaines": 4,
+  "criteres": [
+    { "id": "disponible", "libelle": "Un adulte est disponible pour chaque arrivée", "question": "Le matin, puis-je m’arrêter pour accueillir chaque enfant ?", "repere": "Je me tourne vers l’enfant et son parent, sans faire autre chose." },
+    { "id": "transmission", "libelle": "Les nouvelles de la nuit sont écoutées et transmises", "question": "Ce que dit le parent arrive-t-il jusqu’à mes collègues ?", "repere": "Je note l’essentiel tout de suite, au même endroit." },
+    { "id": "separation", "libelle": "L’au revoir est dit et accompagné", "question": "Est-ce que j’aide l’enfant à dire au revoir ?", "repere": "Le parent annonce son départ, je reste près de l’enfant." },
+    { "id": "transition", "libelle": "L’enfant rejoint le jeu à son rythme", "question": "Est-ce que je laisse à l’enfant le temps d’entrer dans la journée ?", "repere": "Je propose, sans presser ni détourner trop vite." }
+  ],
+  "seances": [
+    { "semaine": 2, "titre": "S’arrêter pour accueillir", "situation": "8 h 40, trois familles arrivent en même temps. Vous rangez des jeux, un enfant reste immobile près de la porte.",
+      "reactions": [
+        { "texte": "Je dis bonjour de loin et je finis de ranger.", "retour": "La famille est saluée, mais l’enfant ne sait pas encore vers qui aller." },
+        { "texte": "Je pose les jeux et je m’approche de lui, à sa hauteur.", "retour": "L’enfant trouve un adulte disponible. Le rangement peut attendre quelques minutes." },
+        { "texte": "Je demande à une collègue de prendre une des familles.", "retour": "Se répartir les arrivées évite l’attente. Cela se décide mieux avant l’ouverture." } ],
+      "echanges": ["Qui accueille, et qui reste avec les enfants déjà là ?", "Que pourrait-on préparer la veille ?"],
+      "retenir": "Quelques instants de vraie disponibilité comptent plus qu’un long accueil interrompu.", "geste": "Chaque matin, désignez une personne qui accueille et qui ne range pas." },
+    { "semaine": 3, "titre": "Dire au revoir", "situation": "Un parent pressé vous souffle : « Je file pendant qu’il joue, il ne verra rien. »",
+      "reactions": [
+        { "texte": "Je le laisse partir, l’enfant joue tranquillement.", "retour": "Le départ est facile, mais l’enfant peut chercher son parent ensuite, sans comprendre." },
+        { "texte": "Je propose un au revoir court, et je reste près de l’enfant.", "retour": "L’enfant peut pleurer, et il sait ce qui se passe. Votre présence l’aide à traverser ce moment." },
+        { "texte": "J’explique au parent pourquoi c’est important, une autre fois.", "retour": "Utile, au calme. Le matin même, une phrase simple suffit." } ],
+      "echanges": ["Quelle phrase courte pouvons-nous dire aux parents pressés ?", "Que faisons-nous quand un enfant pleure longtemps ?"],
+      "retenir": "Un au revoir dit clairement aide l’enfant à faire confiance, même s’il pleure.", "geste": "Cette semaine, accompagnez chaque départ avec un mot et un geste." }
+  ] } }

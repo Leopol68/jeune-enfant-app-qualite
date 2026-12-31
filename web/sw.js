@@ -1,11 +1,11 @@
 // Service worker : met l'application en cache pour fonctionner sans réseau.
 // Incrémenter CACHE à chaque déploiement pour forcer la mise à jour.
-const CACHE = 'audit-eaje-v7';
+const CACHE = 'audit-eaje-v8';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/stats.js', 'js/report.js', 'js/protocoles.js', 'js/quiz.js', 'js/grille.js', 'js/editeur.js', 'js/biblio.js',
+  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/grille.js', 'js/notes.js', 'js/critere.js', 'js/visite.js', 'js/bilan.js', 'js/sauvegarde.js', 'js/report.js',
   'vendor/pdfmake/pdfmake.min.js', 'vendor/pdfmake/vfs_fonts.js',
-  'data/grille-cnaf-v1.json', 'data/liste-criteres-v1.json',
+  'data/grille-v2.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -21,7 +21,7 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Cache d'abord pour les fichiers de l'app ; réseau pour le reste (futurs appels IA).
+// Cache d'abord pour les fichiers de l'app ; réseau pour le reste.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;

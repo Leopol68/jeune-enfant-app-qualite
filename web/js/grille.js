@@ -1,72 +1,38 @@
-// Grille de critères : un socle commun (réglable sur l'iPad), copié dans chaque audit puis adapté à la crèche.
+// Une seule liste de critères : « Ma grille ». Chaque audit en part, puis s'adapte à la crèche sans la modifier.
 import { db } from './db.js';
 
-const GRILLE_URL = 'data/grille-cnaf-v1.json';
-export const MAX_CRITERES = 50; // par axe, limite du service IA
 export const MAX_TEXTE = 300;
+const MAX_PAR_AXE = 50; // limite du service IA
 
-export const axesActifs = (grille) => grille.axes.filter((a) => a.criteres.length);
+let structure;
+// Moments de visite, axes du rapport et échelle : communs à toute l'application, donc jamais recopiés dans les audits.
+export const loadStructure = async () => (structure ||= await (await fetch('data/grille-v2.json')).json());
+export const loadGrille = async () => (await db.getSetting('grille')) ?? structuredClone((await loadStructure()).criteres);
+export const saveGrille = (criteres) => db.setSetting('grille', criteres);
 
-const grilleOrigine = async () => (await fetch(GRILLE_URL)).json();
-export const loadSocle = async () => (await db.getSetting('socle')) || grilleOrigine();
-export const saveSocle = (socle) => db.setSetting('socle', socle);
-export const resetSocle = () => db.setSetting('socle', null);
-
-// Grille d'un nouvel audit tirée du socle : tout y est « socle », sans historique de modification.
-export function depuisSocle(socle) {
-  const { retires, ...g } = structuredClone(socle);
-  g.axes.forEach((a) => a.criteres.forEach((c) => { delete c.ajoute; delete c.origine; }));
-  return g;
+// Numéro unique sur l'appareil : une note reste liée à son critère, même si la grille change.
+export async function nouveauNumero(criteres) {
+  const n = Math.max(await db.getSetting('dernierNumero') || 0, ...(await loadStructure()).criteres.map((c) => +c.id), ...criteres.map((c) => +c.id)) + 1;
+  await db.setSetting('dernierNumero', n);
+  return String(n);
 }
 
-export function ecarts(grille) {
-  const tous = grille.axes.flatMap((a) => a.criteres);
-  return {
-    ajoutes: tous.filter((c) => c.ajoute).length,
-    modifies: tous.filter((c) => c.origine).length,
-    retires: (grille.retires || []).filter((r) => !r.critere.ajoute).length,
-  };
-}
+export const actifs = (audit) => audit.criteres.filter((c) => !c.retire);
+export const placeDansAxe = (criteres, axe, sauf) => criteres.filter((c) => c.axe === axe && c !== sauf && !c.retire).length < MAX_PAR_AXE;
 
-const retiresDe = (grille, axe) => (grille.retires || []).filter((r) => r.axeId === axe.id);
+// ---------- Doublons ----------
+const VIDES = new Set(['enfant', 'enfants', 'avec', 'dans', 'pour', 'sont', 'leur', 'leurs', 'chaque', 'tous', 'toutes', 'professionnel', 'professionnels', 'equipe', 'aucun', 'aucune', 'plus', 'etre', 'fait', 'parents', 'jour', 'jours']);
+const normaliser = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const racines = (s) => new Set((normaliser(s).match(/[a-z]{4,}/g) || []).filter((m) => !VIDES.has(m)).map((m) => m.slice(0, 5)));
 
-// Un numéro retiré n'est jamais réattribué : ses notes et photos restent liées à lui.
-export function ajouterCritere(grille, axe, { id: listeId, libelle, indicateurs }) {
-  const nums = [...axe.criteres, ...retiresDe(grille, axe).map((r) => r.critere)].map((c) => Number(c.id.split('.').pop()) || 0);
-  axe.criteres.push({ id: `${axe.id}.${Math.max(0, ...nums) + 1}`, libelle, indicateurs, ajoute: true, listeId });
-}
+export const identique = (criteres, libelle, sauf) => criteres.find((c) => c !== sauf && normaliser(c.libelle).trim() === normaliser(libelle).trim());
 
-export function modifierCritere(c, champ, valeur) {
-  if (!c.ajoute) c.origine ||= { libelle: c.libelle, indicateurs: c.indicateurs };
-  c[champ] = valeur;
-  if (c.origine && c.origine.libelle === c.libelle && c.origine.indicateurs === c.indicateurs) delete c.origine;
-}
-
-export function retirerCritere(grille, axe, critere) {
-  const index = axe.criteres.indexOf(critere);
-  axe.criteres.splice(index, 1);
-  (grille.retires ||= []).push({ axeId: axe.id, index, critere });
-}
-
-export function remettreCritere(grille, retrait) {
-  grille.retires.splice(grille.retires.indexOf(retrait), 1);
-  grille.axes.find((a) => a.id === retrait.axeId).criteres.splice(retrait.index, 0, retrait.critere);
-}
-
-export function ajouterAxe(grille, titre) {
-  const numero = Math.max(0, ...grille.axes.map((a) => a.numero)) + 1;
-  grille.axes.push({ id: `A${numero}`, numero, titre, criteres: [] });
-}
-
-export function validerSocle(data) {
-  const g = data?.socle;
-  const texte = (v) => typeof v === 'string' && v.trim();
-  const critere = (c) => texte(c?.id) && texte(c.libelle) && typeof c.indicateurs === 'string';
-  const ids = Array.isArray(g?.axes) ? g.axes.flatMap((a) => (a?.criteres || []).map((c) => c?.id)) : [];
-  const ok = data?.format === 'socle-eaje' && ids.length && new Set(ids).size === ids.length
-    && g.axes.every((a) => texte(a.id) && texte(a.titre) && Array.isArray(a.criteres) && a.criteres.every(critere))
-    && Array.isArray(g.echelle) && g.echelle.length && Array.isArray(g.fiche_etablissement)
-    && (g.retires || []).every((r) => critere(r.critere) && g.axes.some((a) => a.id === r.axeId));
-  if (!ok) throw new Error("Ce fichier n'est pas un socle de critères valide.");
-  return g;
+// Critères qui parlent sans doute de la même chose : au moins la moitié des mots importants en commun.
+export function proches(criteres, libelle, sauf) {
+  const a = racines(libelle);
+  if (!a.size) return [];
+  return criteres.filter((c) => c !== sauf).map((c) => {
+    const b = racines(`${c.libelle} ${c.repere}`);
+    return { c, part: [...a].filter((m) => b.has(m)).length / a.size };
+  }).filter((x) => x.part >= 0.5).sort((x, y) => y.part - x.part).slice(0, 3).map((x) => x.c);
 }

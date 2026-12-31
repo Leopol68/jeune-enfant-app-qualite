@@ -1,6 +1,7 @@
 // Espace d'Edith et des administrateurs. Ce fichier n'est servi qu'aux comptes administrateurs.
 import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, imprimer, jourLocal, mascotte3d, message, pluriel, route, vignette } from '../js/outils.js';
 import { NIVEAUX, vueSuivi } from '../js/suivi.js';
+import { vueProtocoles } from '../js/protocoles.js';
 import { ecranStock } from '../js/stock.js';
 import { ecranHygiene } from '../js/hygiene.js';
 import { sortir } from '../js/app.js';
@@ -67,7 +68,7 @@ function nouvelle(page) {
 }
 
 // ---------- Une crèche ----------
-const ONGLETS = { suivi: 'Suivi', observer: 'Observer', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
+const ONGLETS = { suivi: 'Suivi', observer: 'Observer', protocoles: 'Protocoles', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
 async function creche(page, id, onglet) {
   const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
   const o = ONGLETS[onglet] ? onglet : 'suivi';
@@ -105,6 +106,7 @@ async function creche(page, id, onglet) {
       retirer: async ({ id: m, n }) => { if (await confirmer(`Retirer ${n} ?`, 'Son accès est coupé aussitôt et son avancement personnel est effacé. Ses signatures restent dans les registres.', 'Retirer')) { await api('DELETE', `${base}/membres/${m}`); await recharger(); } },
     });
   }
+  if (o === 'protocoles') return montrer(vueProtocoles(await api('GET', `${base}/protocoles`)));
   if (o === 'questions') {
     const { questions: l } = await api('GET', `${base}/questions`);
     return montrer(l.length ? html`<ul class="questions">${l.map((q) => html`<li class="bloc"><p><b>${q.prenom}</b>, le ${dateFr(q.le.slice(0, 10))}</p><p class="retenir">${q.texte}</p>${q.reponse ? html`<p class="reponse">${q.reponse}</p>` : html`<form data-f="repondre" data-id="${q.id}"><label for="r${q.id}">Votre réponse</label><textarea id="r${q.id}" name="reponse" rows="3" maxlength="2000" required placeholder="Une piste, une fiche à relire, ou « on en parle à ma prochaine visite »"></textarea><button class="bouton">Répondre à ${q.prenom}</button></form>`}</li>`)}</ul>`

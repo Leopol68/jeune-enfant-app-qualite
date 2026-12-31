@@ -9,7 +9,7 @@ const contenu = process.env.PARCOURS ? JSON.parse(readFileSync(process.env.PARCO
 const fichier = (nom, j) => ({ name: nom, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(j)) });
 const nav = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const erreurs = [];
-const ouvrir = async (o) => { const c = await nav.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', reducedMotion: 'reduce', ...o }), p = await c.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => erreurs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/40[0-9]|429/.test(m.text())) erreurs.push(m.text()); }); return p; };
+const ouvrir = async (o) => { const c = await nav.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', reducedMotion: 'reduce', ...o }), p = await c.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => erreurs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/40[0-9]|429/.test(m.text())) erreurs.push(m.text()); }); return p; };
 const largeurOk = async (p, nom) => { const d = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(d <= 1, `${nom} déborde de ${d}px`); };
 const photo = async (p, nom) => { await p.waitForTimeout(700); await largeurOk(p, nom); await p.screenshot({ path: `${SORTIE}${nom}.png`, fullPage: true }); };
 const IPAD = { viewport: { width: 1180, height: 820 } }, TEL = { viewport: { width: 390, height: 844 }, hasTouch: true };
@@ -64,15 +64,17 @@ try {
   // nettoyage
   await e.click('.menu >> text=Nettoyage'); await e.locator('.cocher').first().click(); await e.waitForSelector('.signature'); await e.click('[aria-label*="Température"]'); await e.fill('#rel', '3.5'); await e.click('text="Signer"'); await e.waitForSelector('text=3.5'); await photo(e, 'nettoyage'); await e.click('text=Registre'); await e.waitForSelector('td'); await photo(e, 'registre'); await e.click('[aria-label=Fermer]');
   // savoir-faire
-  await e.click('.menu >> text=Savoir-faire'); await e.click('text=Ma fiche'); await e.waitForSelector('.fiche li'); assert.equal(await e.locator('.fiche b').count(), 0, 'le HTML saisi reste du texte'); await e.click('[aria-label=Fermer]'); await photo(e, 'savoir');
+  await e.click('.menu >> text=Savoir-faire'); await e.locator('.protocoles li').nth(0).locator('[data-v=non_connu]').click(); await e.locator('.protocoles li').nth(1).locator('[data-v=applique]').click(); await e.waitForSelector('text=2 sur 26'); await photo(e, 'protocoles'); await e.reload(); await e.waitForSelector('.protocoles li:nth-child(1) [data-v=non_connu][aria-pressed=true]');
+  await e.click('.sous-menu >> text=Fiches'); await e.click('text=Ma fiche'); await e.waitForSelector('.fiche li'); assert.equal(await e.locator('.fiche b').count(), 0, 'le HTML saisi reste du texte'); await e.click('[aria-label=Fermer]'); await photo(e, 'savoir');
   await e.click('.sous-menu >> text=Quiz'); await e.click('text=Quiz test'); await e.click('text=Oui'); await photo(e, 'quiz'); await e.click('text=Question suivante'); await e.click('.choix button >> nth=0'); await e.click('text=Voir mon résultat'); await e.waitForSelector('text=1 sur 2'); await e.click('text=Autres quiz'); await e.waitForSelector('text=1/2');
   await e.click('text=Demander à Edith'); await e.fill('#q', 'Que faire quand un enfant refuse tout ?'); await e.click('text=Envoyer à Edith'); await e.waitForSelector('text=En attente de réponse');
 
   // ----- Retour admin et direction -----
   await a.goto(URL_ + '/#creches'); await a.waitForSelector('text=1 question de l’équipe'); await photo(a, 'admin-creches'); await a.click('text=1 question de l’équipe'); await a.fill('textarea', 'On regarde ça ensemble mardi.'); await a.click('text=Répondre à Léa'); await a.waitForSelector('.reponse');
-  for (const o of ['Suivi', 'Stocks', 'Nettoyage', 'Réglages']) { await a.click(`.sous-menu >> text=${o}`); await a.waitForTimeout(500); await photo(a, 'admin-' + o.toLowerCase()); }
+  for (const o of ['Suivi', 'Protocoles', 'Stocks', 'Nettoyage', 'Réglages']) { await a.click(`.sous-menu >> text=${o}`); await a.waitForTimeout(500); await photo(a, 'admin-' + o.toLowerCase()); }
   await a.click('.sous-menu >> text=Mascotte'); await a.click('text=Panda'); await a.waitForTimeout(1500); await photo(a, 'admin-mascotte'); await a.click('text=Renard'); await a.click('text=Enregistrer la mascotte'); await a.waitForSelector('text=Mascotte enregistrée');
   await d.reload(); await d.click('.menu >> text=Équipe'); await d.waitForSelector('text=pour rester anonymes'); await photo(d, 'direction-equipe'); await d.click('.menu >> text=Accueil'); await d.waitForSelector('text=Bonjour'); await d.waitForTimeout(2000); await photo(d, 'direction-accueil');
+  await d.context().close(); // la 3D sans carte graphique est lente : pas trop de pages à la fois
   // fin de location : l'équipe est coupée aussitôt
   await a.click('.sous-menu >> text=Réglages'); await a.fill('#fin', j(-2)); await a.click('text="Enregistrer"'); await a.waitForSelector('text=Enregistré.'); await e.reload(); await e.waitForSelector('#code');
   await a.click('.menu .sortie'); await a.waitForSelector('#code'); await a.goto(URL_ + '/#creches'); await a.waitForSelector('#code');

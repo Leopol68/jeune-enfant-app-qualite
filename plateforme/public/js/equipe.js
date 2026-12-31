@@ -1,5 +1,6 @@
 // Espace équipe : accueil, séances, auto-évaluation, quiz, vue de la direction.
 import { afficher, aller, api, bulle, etat, html, ico, mascotte3d, message, pluriel } from './outils.js';
+import { vueProtocoles } from './protocoles.js';
 import { NIVEAUX, vueSuivi } from './suivi.js';
 
 const masc = () => etat.moi.creche.mascotte;
@@ -19,7 +20,8 @@ function prochaine(d) {
 }
 
 export async function accueil(page, sortir) {
-  const [d, s, h] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene')]);
+  const [d, s, h, pr] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene'), api('GET', 'equipe/protocoles')]);
+  const nbProt = pr.groupes.reduce((t, g) => t + g.protocoles.length, 0), dits = Object.keys(pr.statuts).length, inconnus = Object.values(pr.statuts).filter((x) => x === 'non_connu').length;
   const m = masc(), p = prochaine(d), prog = d.programme;
   const jeter = s.produits.filter((x) => x.jours < 0).length, vite = s.produits.filter((x) => x.jours >= 0 && x.jours <= 2).length;
   const jour = h.taches.filter((t) => t.frequence === 'jour'), total = jour.reduce((t, x) => t + x.fois, 0), faits = jour.reduce((t, x) => t + Math.min(x.fois, x.passages.length), 0);
@@ -30,7 +32,8 @@ export async function accueil(page, sortir) {
       : p ? html`<a class="bouton grand" href="#${p.lien}">${p.bouton} ${ico('suite')}</a>${p.duree ? html`<small>${p.duree}</small>` : ''}` : ''}</div></section>
     <div class="aujourdhui">
       <a class="etat-jour ${jeter ? 'urgent' : vite ? 'attention' : ''}" href="#stocks">${ico('stock')}<span><b>${jeter ? `${pluriel(jeter, 'produit')} à retirer` : vite ? `${pluriel(vite, 'produit')} à utiliser vite` : s.produits.length ? 'Stocks à jour' : 'Aucun produit enregistré'}</b><small>${jeter ? 'Date limite dépassée' : vite ? 'Dans les deux jours' : s.produits.length ? 'Rien d’urgent' : 'Ajoutez votre première livraison'}</small></span>${ico('suite')}</a>
-      <a class="etat-jour" href="#hygiene">${ico('propre')}<span><b>${total ? (faits >= total ? 'Nettoyage du jour terminé' : `Nettoyage : ${faits} sur ${total}`) : 'Nettoyage à organiser'}</b><small>${total ? (faits >= total ? 'Merci à toute l’équipe' : `Encore ${pluriel(total - faits, 'passage')} aujourd’hui`) : 'La direction peut créer la liste'}</small></span>${ico('suite')}</a></div>
+      <a class="etat-jour" href="#hygiene">${ico('propre')}<span><b>${total ? (faits >= total ? 'Nettoyage du jour terminé' : `Nettoyage : ${faits} sur ${total}`) : 'Nettoyage à organiser'}</b><small>${total ? (faits >= total ? 'Merci à toute l’équipe' : `Encore ${pluriel(total - faits, 'passage')} aujourd’hui`) : 'La direction peut créer la liste'}</small></span>${ico('suite')}</a>
+      <a class="etat-jour" href="#savoir.protocoles">${ico('audit')}<span><b>${dits < nbProt ? `Protocoles : ${dits} sur ${nbProt}` : inconnus ? `${pluriel(inconnus, 'protocole')} à découvrir` : 'Tous les protocoles connus'}</b><small>${dits < nbProt ? 'Dites ceux que vous connaissez' : inconnus ? 'Ceux que vous ne connaissez pas encore' : 'Merci d’avoir répondu'}</small></span>${ico('suite')}</a></div>
     ${prog && prog.semaine >= 1 ? chemin(d) : ''}
     ${prog?.objectifs.length ? html`<section class="bloc"><h2>Ce que nous voulons ensemble</h2><ul class="objectifs">${prog.objectifs.map((o) => html`<li>${o}</li>`)}</ul></section>` : ''}
     <button class="discret mobile" data-a="sortir">${etat.moi.compte.prenom}, quitter mon espace</button>`, { geste: repondre, sortir });
@@ -127,6 +130,6 @@ export async function quiz(appli, id) {
 }
 
 export async function direction(page) {
-  const s = await api('GET', 'direction');
-  afficher(page, html`<header class="titre"><h1>Mon équipe</h1><p>Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p></header>${vueSuivi(s, masc())}`, {});
+  const [s, pr] = await Promise.all([api('GET', 'direction'), api('GET', 'direction/protocoles')]);
+  afficher(page, html`<header class="titre"><h1>Mon équipe</h1><p>Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p></header>${vueSuivi(s, masc())}${vueProtocoles(pr)}`, {});
 }

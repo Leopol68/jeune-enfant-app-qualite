@@ -172,3 +172,12 @@ CREATE TABLE questions (
   repondu_le TEXT
 );
 CREATE INDEX questions_creche ON questions(creche_id, le);
+
+-- Ce que chaque professionnelle dit connaître des protocoles. Seuls les totaux d'équipe remontent.
+CREATE TABLE protocoles (
+  compte_id TEXT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+  protocole TEXT NOT NULL,
+  statut TEXT NOT NULL CHECK (statut IN ('applique', 'connu', 'non_connu')),
+  maj TEXT NOT NULL,
+  PRIMARY KEY (compte_id, protocole)
+);

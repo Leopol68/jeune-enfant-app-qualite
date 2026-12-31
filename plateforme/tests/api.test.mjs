@@ -209,6 +209,22 @@ test('questions à Edith : visibles de leur autrice et des admins, jamais d’un
   assert.equal((await ok('GET', 'equipe/questions', undefined, A.equipe)).questions[0].reponse, 'On en parle mardi.');
 });
 
+test('protocoles : réponse personnelle modifiable, seuls les totaux remontent, crèche par crèche', async () => {
+  await refus(400, 'PUT', 'equipe/protocoles', { protocole: 'X99', statut: 'connu' }, A.equipe);
+  await refus(400, 'PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'peut-être' }, A.equipe);
+  await ok('PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'connu' }, A.equipe);
+  await ok('PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'non_connu' }, A.equipe);
+  assert.deepEqual((await ok('GET', 'equipe/protocoles', undefined, A.equipe)).statuts, { P01: 'non_connu' });
+  assert.deepEqual((await ok('GET', 'equipe/protocoles', undefined, A.direction)).statuts, {});
+  const p01 = async (c, j) => (await ok('GET', c, undefined, j)).groupes[1].protocoles[0];
+  assert.deepEqual([(await p01('direction/protocoles', A.direction)).reponses, (await p01('direction/protocoles', A.direction)).totaux], [1, null]);
+  await ok('PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'applique' }, A.direction);
+  const m = await ok('POST', `admin/creches/${A.id}/membres`, { prenom: 'P' }, admin); await ok('PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'non_connu' }, await entrer(m.code));
+  assert.deepEqual((await p01(`admin/creches/${A.id}/protocoles`, admin)).totaux, { applique: 1, connu: 0, non_connu: 2 });
+  assert.equal((await p01('direction/protocoles', B.direction)).reponses, 0);
+  await refus(403, 'GET', 'direction/protocoles', undefined, A.equipe); await refus(403, 'GET', `admin/creches/${A.id}/protocoles`, undefined, A.direction);
+});
+
 test('fiches d’Edith : lisibles par les équipes, modifiables par les admins', async () => {
   const f = { format: 'fiches-eaje', fiches: [{ id: 'f1', titre: 'T', theme: 'Repas', texte: 'Texte' }] };
   await refus(403, 'POST', 'admin/contenus', f, A.direction); await ok('POST', 'admin/contenus', f, admin);

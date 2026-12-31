@@ -16,6 +16,7 @@ L'outil d'audit actuel (`web/`) n'est pas modifié. Il est copié dans `/audits/
 
 - `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `etiquettes.js` lecture photo)
 - `migrations/` : base de données
+- la liste des protocoles vient de `web/js/protocoles.js`, commune avec l'outil d'audit
 - `public/` : écrans ; `mascotte/` : mascotte 3D ; `demo/` : la même appli sur une base en mémoire
 - `tests/` : API et parcours complet
 

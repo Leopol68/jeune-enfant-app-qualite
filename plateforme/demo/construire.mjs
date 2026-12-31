@@ -7,6 +7,8 @@ const ICI = dirname(fileURLToPath(import.meta.url)), R = join(ICI, '..'), S = jo
 rmSync(S, { recursive: true, force: true }); mkdirSync(join(S, 'api'), { recursive: true });
 for (const d of ['js', 'admin', 'gen', 'style.css', 'icone.svg']) cpSync(join(R, 'public', d), join(S, d), { recursive: true });
 for (const f of ['api', 'outils', 'registres', 'securite']) cpSync(join(R, `src/${f}.js`), join(S, `api/${f}.js`));
+cpSync(join(R, '../web/js/protocoles.js'), join(S, 'api/protocoles.js'));
+writeFileSync(join(S, 'api/api.js'), readFileSync(join(S, 'api/api.js'), 'utf8').replace('../../web/js/protocoles.js', './protocoles.js'));
 cpSync(join(R, 'tests/d1.mjs'), join(S, 'api/d1.js')); cpSync(join(ICI, 'demo.js'), join(S, 'demo.js')); cpSync(join(ICI, 'demo.css'), join(S, 'demo.css'));
 cpSync(join(R, 'node_modules/sql.js/dist/sql-asm.js'), join(S, 'api/sql-asm.js'));
 writeFileSync(join(S, 'contenus.json'), JSON.stringify([JSON.parse(readFileSync(process.argv[2], 'utf8')), ...JSON.parse(readFileSync(join(ICI, 'exemples.json'), 'utf8'))]));

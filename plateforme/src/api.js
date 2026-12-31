@@ -2,11 +2,13 @@
 // Règle d'or : la crèche d'une équipe vient TOUJOURS de sa session, jamais de la requête.
 import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, normaliserCode, verifierMotDePasse } from './securite.js';
 import { Refus, aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
+import { GROUPES } from '../../web/js/protocoles.js'; // la même liste que dans l'outil d'audit
 import { hygiene, stock, verifierImages } from './registres.js';
 
 const JOUR = 86_400_000;
 const DUREE = { admin: 30 * JOUR, direction: 90 * JOUR, equipe: 90 * JOUR };
 const SEUIL_ANONYMAT = 3; // en dessous, une moyenne pourrait désigner quelqu'un
+const PROTOCOLES = GROUPES.flatMap((g) => g.protocoles.map((p) => p.id)), STATUTS = ['applique', 'connu', 'non_connu'];
 const ESSAIS_MAX = 10, FENETRE = 15 * 60_000;
 export const ESPECES = ['castor', 'ours', 'lapin', 'renard', 'panda'];
 export const ACCESSOIRES = ['aucun', 'foulard', 'casquette', 'noeud', 'chantier'];
@@ -122,7 +124,7 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
   }
   if (p[0] === 'direction') {
     if (moi.role !== 'direction') refuser(403, 'Espace réservé à la direction.');
-    if (methode === 'GET') return suivi(db, moi.creche_id);
+    if (methode === 'GET') return p[1] === 'protocoles' ? vueProtocoles(db, moi.creche_id) : suivi(db, moi.creche_id);
   }
   if (p[0] === 'admin') {
     if (moi.role !== 'admin') refuser(403, 'Espace réservé aux administrateurs.');
@@ -157,6 +159,16 @@ async function equipe(methode, p, corps, db, moi) {
       collectif: parcours ? await collectif(db, moi.creche_id, parcours) : null,
       quiz: quiz.results,
     };
+  }
+  if (route === 'GET protocoles') {
+    const { results } = await db.prepare('SELECT protocole, statut FROM protocoles WHERE compte_id = ?').bind(moi.id).all();
+    return { groupes: GROUPES, statuts: Object.fromEntries(results.map((r) => [r.protocole, r.statut])) };
+  }
+  if (route === 'PUT protocoles') {
+    const id = parmi(corps.protocole, PROTOCOLES, 'Protocole');
+    if (corps.statut == null) await db.prepare('DELETE FROM protocoles WHERE compte_id = ? AND protocole = ?').bind(moi.id, id).run();
+    else await db.prepare('INSERT INTO protocoles VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET statut = ?3, maj = ?4').bind(moi.id, id, parmi(corps.statut, STATUTS, 'Réponse'), aujourdhui()).run();
+    return { ok: true };
   }
   if (route === 'GET fiches') return fiches(db);
   if (route === 'GET questions') return { questions: (await db.prepare('SELECT id, texte, le, reponse, repondu_le FROM questions WHERE creche_id = ? AND compte_id = ? ORDER BY le DESC LIMIT 50').bind(moi.creche_id, moi.id).all()).results };
@@ -242,6 +254,20 @@ async function collectif(db, creche, parcours) {
   const lus = seances.results.reduce((t, s) => t + s.lus, 0), gestes = seances.results.reduce((t, s) => t + (s.gestes || 0), 0);
   const total = Math.max(1, membres.n * parcours.seances.length * 2);
   return { membres: membres.n, gestes, part: Math.min(1, (lus + gestes) / total), seances: Object.fromEntries(seances.results.map((s) => [s.cle.slice(prefixe.length), { lus: s.lus, gestes: s.gestes || 0 }])) };
+}
+
+// Totaux par protocole, masqués tant que trop peu de personnes ont répondu.
+async function vueProtocoles(db, creche) {
+  const [{ results }, membres] = await Promise.all([
+    db.prepare(`SELECT p.protocole, p.statut, COUNT(*) AS n FROM protocoles p JOIN comptes c ON c.id = p.compte_id
+      WHERE c.creche_id = ? AND c.actif = 1 GROUP BY p.protocole, p.statut`).bind(creche).all(),
+    db.prepare('SELECT COUNT(*) AS n FROM comptes WHERE creche_id = ? AND actif = 1').bind(creche).first(),
+  ]);
+  const vue = (id) => {
+    const l = results.filter((r) => r.protocole === id), reponses = l.reduce((t, r) => t + r.n, 0);
+    return { reponses, totaux: reponses < SEUIL_ANONYMAT ? null : Object.fromEntries(STATUTS.map((s) => [s, l.find((r) => r.statut === s)?.n ?? 0])) };
+  };
+  return { membres: membres.n, seuil: SEUIL_ANONYMAT, groupes: GROUPES.map((g) => ({ titre: g.titre, protocoles: g.protocoles.map((p) => ({ ...p, ...vue(p.id) })) })) };
 }
 
 // Vue d'ensemble d'une crèche, sans aucun résultat individuel.
@@ -338,6 +364,7 @@ async function admin(methode, p, corps, db, moi) {
       }
       if (methode === 'DELETE') { await db.prepare('DELETE FROM comptes WHERE id = ?').bind(m.id).run(); return { ok: true }; }
     }
+    if (sous === 'GET protocoles') return vueProtocoles(db, k.id);
     if (sous === 'GET questions') return { questions: (await db.prepare('SELECT id, prenom, texte, le, reponse, repondu_le FROM questions WHERE creche_id = ? ORDER BY reponse IS NOT NULL, le DESC LIMIT 200').bind(k.id).all()).results };
     if (sous === 'PUT questions' && p[3]) {
       const r = await db.prepare('UPDATE questions SET reponse = ?, repondu_le = ? WHERE id = ? AND creche_id = ?').bind(texte(corps.reponse, 2000, 'Réponse'), maintenant(), p[3], k.id).run();

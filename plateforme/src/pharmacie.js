@@ -3,7 +3,7 @@
 // Le contenu ci-dessous résume la page 10 d'un guide publié sur alsace.eu, écrit pour les assistants maternels. Ne jamais le présenter comme une règle pour les crèches.
 export const REFERENTIEL = {
   titre: 'Trousse de premiers secours',
-  source: 'D’après le « Guide de la santé de l’enfant accueilli par un assistant maternel », version septembre 2024, page 10, publié sur alsace.eu. Ce guide n’est pas écrit pour les crèches. Quantités et rythme de vérification à fixer avec le référent santé.',
+  source: 'D’après le « Guide de la santé de l’enfant accueilli par un assistant maternel », version septembre 2024, page 10, publié sur alsace.eu. Ce guide n’est pas écrit pour les crèches. Quantités et rythme à fixer avec le référent santé.',
   valide: false,
   mois: 1,
   regles: [

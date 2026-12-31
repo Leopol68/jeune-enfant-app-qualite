@@ -99,7 +99,7 @@ export async function rayon(methode, p, corps, db, creche, moi, direction) {
   }
   if (methode === 'GET' && quoi === 'historique') return { mouvements: (await db.prepare('SELECT m.quoi, m.quantite, m.le, m.par, a.nom FROM articles_mouvements m JOIN articles a ON a.id = m.article_id WHERE a.creche_id = ? AND a.rayon = ? ORDER BY m.le DESC, m.rowid DESC LIMIT 300').bind(creche, r).all()).results };
   if (methode === 'POST' && quoi === 'controles' && r === 'pharmacie') {
-    if (moi.role === 'admin') refuser(403, 'La vérification appartient à la crèche.'); // Edith accompagne, elle ne contrôle pas
+    if (moi.role === 'admin') refuser(403, 'Ce point appartient à la crèche.'); // Edith accompagne, elle ne contrôle pas
     reserver();
     const [articles, ref] = await Promise.all([lireArticles(db, creche, r), referentiel(db)]);
     if (!articles.length) refuser(409, 'Créez d’abord la liste de la pharmacie.');

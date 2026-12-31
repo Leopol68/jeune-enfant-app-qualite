@@ -1,8 +1,8 @@
 import { db, loadSettings, requestPersistence } from './db.js';
 import { enregistrerBientot, fmtDate, h, pluriel, terminerEnregistrement, toast, uid } from './util.js';
-import { loadGrille, loadStructure, nouveauNumero, saveGrille } from './grille.js';
+import { actifs, choisir, classe, loadGrille, loadStructure } from './grille.js';
 import { avancement } from './notes.js';
-import { editerCritere } from './critere.js';
+import { ecranChoix, ecranGrille } from './choix.js';
 import { ecranVisite, premierMomentAFaire } from './visite.js';
 import { ecranBilan } from './bilan.js';
 import { restaurer, sauvegarder } from './sauvegarde.js';
@@ -77,11 +77,12 @@ async function liste(creche) {
     if (!n) return;
     const audit = { id: uid(), crecheId: creche?.id ?? p?.crecheId ?? null, creche: n, date: date.value, createdAt: now, updatedAt: now,
       fiche: p ? { ...p.fiche } : { gestionnaire: '', adresse: creche?.ville ?? '', places: '', salaries: '' },
-      criteres: structuredClone(p && reprise.checked ? p.criteres : await loadGrille()), reponses: {}, synthese: '', actions: '' };
+      criteres: p && reprise.checked ? structuredClone(p.criteres) : [], reponses: {}, synthese: '', actions: '' };
+    if (!audit.criteres.length) (await loadGrille()).filter((c) => c.essentiel && classe(c)).forEach((c) => choisir(audit, c, true));
     await db.putAudit(audit);
-    location.hash = `#/audit/${audit.id}`;
+    location.hash = `#/audit/${audit.id}/criteres`;
   } }, h('h2', { text: 'Nouvel audit' }), h('div', { class: 'rang' }, creche ? null : h('label', {}, 'Crèche', nom, h('datalist', { id: 'creches' }, [...new Set(tous.map((a) => a.creche))].map((x) => h('option', { value: x })))),
-    h('label', {}, 'Date de la visite', date), h('button', { type: 'submit', class: 'primaire', text: 'Commencer' })), ligneReprise);
+    h('label', {}, 'Date de la visite', date), h('button', { type: 'submit', class: 'primaire', text: 'Choisir les critères' })), ligneReprise);
 
   const fichier = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async (e) => {
     const f = e.target.files[0];
@@ -96,7 +97,7 @@ async function liste(creche) {
         h('div', { class: 'jauge' }, h('i', { style: `width:${total ? (100 * fait) / total : 0}%` })), h('p', { text: fait === total ? 'Visite complète' : `${fait} critères notés sur ${total}` })));
     })) : h('p', { class: 'doux', text: creche ? 'Aucun audit pour cette crèche.' : 'Vos audits s’afficheront ici.' }),
     creche ? null : h('nav', { class: 'raccourcis', 'aria-label': 'Réglages' },
-      h('a', { class: 'carte', href: '#/grille' }, h('b', { text: 'Ma grille' }), h('span', { class: 'doux', text: `${pluriel((await loadGrille()).length, 'critère')}, point de départ de chaque audit` })),
+      h('a', { class: 'carte', href: '#/grille' }, h('b', { text: 'Ma grille' }), h('span', { class: 'doux', text: `${pluriel((await loadGrille()).length, 'critère')}, où choisir pour chaque audit` })),
       h('a', { class: 'carte', href: '#/reglages' }, h('b', { text: 'Réglages du rapport' }), h('span', { class: 'doux', text: 'Votre nom, votre logo, le service IA' }))),
     creche ? null : h('section', { class: 'carte sauvegarde' }, h('div', {}, h('b', { text: 'Sauvegarde' }), h('p', { class: 'doux', text: `Tout reste sur cet appareil. ${derniere ? `Dernière sauvegarde le ${fmtDate(derniere)}.` : 'Aucune sauvegarde pour l’instant.'}` })),
       h('div', { class: 'actions' }, h('button', { type: 'button', text: 'Sauvegarder tout', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { if (await sauvegarder()) await ouvrir(true); } catch (err) { alert('Sauvegarde impossible : ' + err.message); } b.disabled = false; } }),
@@ -109,27 +110,14 @@ async function unAudit(id, partie) {
   if (!audit) { location.replace('#/'); return null; }
   entete(audit.creche, retourListe);
   const sauver = async () => { audit.updatedAt = new Date().toISOString(); await db.putAudit(audit); };
-  const bilan = partie === 'bilan', moment = structure.moments.find((m) => m.id === partie) ?? premierMomentAFaire(audit, structure.moments);
+  if (partie === 'criteres' || !actifs(audit).length) return ecranChoix(audit, structure, { sauver });
+  const bilan = partie === 'bilan', moment = structure.moments.find((m) => m.id === partie && actifs(audit).some((c) => c.moment === m.id)) ?? premierMomentAFaire(audit, structure.moments);
   const onglets = h('nav', { class: 'onglets', 'aria-label': 'Audit' },
     h('a', { href: `#/audit/${id}`, 'aria-current': bilan ? null : 'page', text: 'Visite' }), h('a', { href: `#/audit/${id}/bilan`, 'aria-current': bilan ? 'page' : null, text: 'Bilan et rapport' }));
   return h('div', {}, onglets, bilan ? ecranBilan(audit, structure, { sauver, retourListe }) : await ecranVisite(audit, moment, structure, { sauver, urlPhoto, recharger: () => ouvrir(true) }));
 }
 
-// ---------- Ma grille ----------
-async function maGrille() {
-  entete('Ma grille', '#/');
-  const [grille, { moments, axes }] = await Promise.all([loadGrille(), loadStructure()]);
-  const garder = async (l) => { await saveGrille(l); await ouvrir(true); };
-  const modifier = (c) => editerCritere({ critere: c, criteres: grille, enregistrer: (v) => { Object.assign(c, v); return garder(grille); },
-    retirer: { texte: 'Supprimer de ma grille', faire: async () => { if (!confirm('Supprimer ce critère de votre grille ? Les audits déjà commencés le gardent.')) return false; await garder(grille.filter((x) => x !== c)); return true; } } });
-  return h('div', { class: 'page' },
-    h('p', { class: 'doux', text: 'Chaque nouvel audit part de cette liste. Pour une crèche en particulier, ajoutez ou retirez des critères directement dans son audit.' }),
-    moments.map((m) => h('section', { class: 'carte', id: `m-${m.id}` }, h('h2', { text: m.titre }), grille.filter((c) => c.moment === m.id).map((c) =>
-      h('div', { class: 'ligne' }, h('span', {}, h('b', { text: c.libelle }), c.repere ? h('small', { text: c.repere }) : null, h('small', { class: 'axe-nom', text: axes.find((a) => a.id === c.axe).titre })),
-        h('button', { type: 'button', class: 'texte', text: 'Modifier', 'aria-label': `Modifier : ${c.libelle}`, onclick: () => modifier(c) }))),
-    h('button', { type: 'button', class: 'texte', text: '+ Ajouter un critère', onclick: () => editerCritere({ criteres: grille, moment: m.id, enregistrer: async (v) => garder([...grille, { id: await nouveauNumero(grille), ...v }]) }) }))),
-    h('button', { type: 'button', class: 'texte danger', text: 'Revenir à la grille de départ', onclick: async () => { if (confirm('Effacer toutes vos modifications de la grille ? Les audits déjà commencés ne changent pas.')) await garder(undefined); } }));
-}
+const maGrille = () => { entete('Ma grille', '#/'); return ecranGrille(); };
 
 // ---------- Réglages du rapport ----------
 async function reglages() {

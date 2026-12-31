@@ -72,8 +72,11 @@ export function ecranBilan(audit, structure, { sauver, retourListe }) {
 
 // Envoie au service IA les notes et commentaires seulement : ni nom, ni adresse, ni photos.
 async function demanderIa(audit, structure, st) {
-  const axes = parAxe(audit, structure.axes).map(({ axe, criteres }) => ({ numero: axe.numero, titre: axe.titre, criteres: criteres.map((c) => ({
-    id: `n° ${c.id}`, libelle: c.libelle, indicateurs: c.repere, niveau: niveau(audit, c), commentaire: audit.reponses[c.id]?.commentaire || '' })) }));
+  // Le service lit 50 critères par axe au plus : un axe plus long part en plusieurs morceaux.
+  const axes = parAxe(audit, structure.axes).flatMap(({ axe, criteres }) => {
+    const l = criteres.map((c) => ({ id: `n° ${c.id}`, libelle: c.libelle, indicateurs: c.repere, niveau: niveau(audit, c), commentaire: audit.reponses[c.id]?.commentaire || '' }));
+    return Array.from({ length: Math.ceil(l.length / 50) }, (_, i) => ({ numero: axe.numero, titre: i ? `${axe.titre} (suite)` : axe.titre, criteres: l.slice(50 * i, 50 * i + 50) }));
+  });
   let res;
   try {
     res = await fetch(st.iaUrl.replace(/\/+$/, '') + '/synthese', { method: 'POST', signal: AbortSignal.timeout(150000),

@@ -3,7 +3,7 @@
 const CACHE = 'audit-eaje-v8';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/grille.js', 'js/notes.js', 'js/critere.js', 'js/visite.js', 'js/bilan.js', 'js/sauvegarde.js', 'js/report.js',
+  'js/app.js', 'js/db.js', 'js/photos.js', 'js/util.js', 'js/grille.js', 'js/notes.js', 'js/critere.js', 'js/choix.js', 'js/visite.js', 'js/bilan.js', 'js/sauvegarde.js', 'js/report.js',
   'vendor/pdfmake/pdfmake.min.js', 'vendor/pdfmake/vfs_fonts.js',
   'data/grille-v2.json',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

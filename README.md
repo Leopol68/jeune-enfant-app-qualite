@@ -13,7 +13,9 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 ## Fonctionnement
 
 - Un audit a deux écrans. **Visite** : les critères, rangés par moment (arrivée, repas, sommeil…), notés de 1 à 4 ou « Non vu », avec commentaire et photos si besoin. **Bilan et rapport** : notes par axe, points à travailler, points forts, textes et PDF.
-- Une seule liste de critères, « Ma grille ». Chaque audit en part, puis s'adapte à la crèche (ajouter, modifier, retirer, remettre) sans la changer. Un critère peut être ajouté aux deux d'un coup. Un nouvel audit d'une crèche déjà auditée propose de reprendre ses critères.
+- « Ma grille » est la bibliothèque complète, prévue pour plusieurs centaines de critères. Chacun a un moment, un axe du rapport et un rang (essentiel ou complémentaire). Edith y cherche, reclasse par lot, colle des listes et repère les doublons possibles. Un critère sans moment ou sans axe reste « à classer » et n'est pas proposé dans les audits.
+- Au départ d'un audit, on choisit les moments à auditer. Les critères essentiels sont cochés d'avance, les autres se cochent au besoin. L'audit garde une copie de ses critères : modifier la grille ne le change pas. Un critère noté puis décoché garde sa note, qui revient s'il est recoché.
+- Un nouvel audit d'une crèche déjà auditée propose de reprendre ses critères.
 - L'appli refuse un critère identique et signale les critères proches pendant la saisie.
 - Les protocoles, les quiz et la fiche des crèches sont dans `plateforme/`, pas ici. L'onglet « Audits » d'une crèche ouvre `#/creche/<id>/<nom>/<ville>`.
 - Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Seule la rédaction par l'IA, à la demande, envoie les notes et commentaires.

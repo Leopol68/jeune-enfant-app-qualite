@@ -2,19 +2,18 @@
 import { db } from './db.js';
 import { compressImage } from './photos.js';
 import { enregistrerBientot, fenetre, h, pluriel, toast, uid } from './util.js';
-import { actifs, loadGrille, nouveauNumero, saveGrille } from './grille.js';
+import { actifs, loadGrille, nouveauNumero, proposables, saveGrille } from './grille.js';
 import { editerCritere } from './critere.js';
 import { LIBELLE_NON_VU, NON_VU, avancement, niveau } from './notes.js';
 
 export async function ecranVisite(audit, moment, structure, { sauver, recharger, urlPhoto }) {
   const photos = await db.photosOf(audit.id);
   const criteres = actifs(audit).filter((c) => c.moment === moment.id);
-  const retires = audit.criteres.filter((c) => c.retire && c.moment === moment.id);
-  const rang = structure.moments.indexOf(moment), suivant = structure.moments[rang + 1];
+  const moments = momentsChoisis(audit, structure.moments), suivant = moments[moments.indexOf(moment) + 1];
 
-  const nav = h('nav', { class: 'moments', 'aria-label': 'Moments de la visite' }, structure.moments.map((m) =>
+  const nav = h('nav', { class: 'moments', 'aria-label': 'Moments de la visite' }, moments.map((m) =>
     h('a', { href: `#/audit/${audit.id}/${m.id}`, 'data-m': m.id, 'aria-current': m === moment ? 'page' : null }, h('span', { text: m.titre }), h('em', {}))));
-  const compter = () => structure.moments.forEach((m) => {
+  const compter = () => moments.forEach((m) => {
     const { fait, total } = avancement(audit, actifs(audit).filter((c) => c.moment === m.id));
     const e = nav.querySelector(`[data-m=${m.id}] em`);
     e.textContent = `${fait}/${total}`;
@@ -74,12 +73,12 @@ export async function ecranVisite(audit, moment, structure, { sauver, recharger,
         }) })));
   };
 
-  const ajouter = () => editerCritere({ criteres: audit.criteres, moment: moment.id, partage: true, enregistrer: async (v, aussi) => {
-    const grille = await loadGrille();
+  const grille = await loadGrille();
+  const ajouter = () => editerCritere({ criteres: proposables(audit, grille), moment: moment.id, partage: true, enregistrer: async (v, aussi) => {
     const c = { id: await nouveauNumero([...audit.criteres, ...grille]), ...v };
     audit.criteres.push(c);
     await sauver();
-    if (aussi && !grille.some((x) => x.libelle === c.libelle)) await saveGrille([...grille, { ...c }]);
+    if (aussi) await saveGrille([...grille, { ...c, essentiel: false }]);
     toast(aussi ? 'Ajouté à cet audit et à votre grille' : 'Ajouté à cet audit');
     await recharger();
   } });
@@ -87,10 +86,9 @@ export async function ecranVisite(audit, moment, structure, { sauver, recharger,
   return h('div', { class: 'visite' }, nav, h('section', {},
     h('h2', { class: 'titre-moment', text: moment.titre }),
     h('p', { class: 'echelle' }, structure.echelle.map((e) => h('span', {}, h('i', { class: `rond p-${e.valeur}` }), `${e.valeur} ${e.libelle.split(' / ')[0]}`))),
-    criteres.length ? criteres.map(carte) : h('p', { class: 'carte doux', text: 'Aucun critère à ce moment pour cette crèche.' }),
-    h('button', { type: 'button', class: 'ajout', text: '+ Ajouter un critère pour cette crèche', onclick: ajouter }),
-    retires.length ? h('details', { class: 'carte retires' }, h('summary', { text: pluriel(retires.length, 'critère retiré', 'critères retirés') }), retires.map((c) =>
-      h('div', { class: 'ligne' }, h('span', { text: c.libelle }), h('button', { type: 'button', text: 'Remettre', onclick: async () => { delete c.retire; await sauver(); await recharger(); } })))) : null,
+    criteres.map(carte),
+    h('div', { class: 'deux ajouts' }, h('a', { class: 'bouton ajout', href: `#/audit/${audit.id}/criteres`, text: 'Choisir les critères' }),
+      h('button', { type: 'button', class: 'ajout', text: '+ Écrire un critère pour cette crèche', onclick: ajouter })),
     h('a', { class: 'bouton primaire suite', href: `#/audit/${audit.id}/${suivant?.id ?? 'bilan'}`, text: suivant ? `Suite : ${suivant.titre}` : 'Voir le bilan' })));
 }
 
@@ -107,4 +105,8 @@ function voirPhoto(p, liste, peindre, urlPhoto) {
   d.addEventListener('close', peindre);
 }
 
-export const premierMomentAFaire = (audit, moments) => moments.find((m) => actifs(audit).some((c) => c.moment === m.id && niveau(audit, c) == null)) ?? moments[0];
+export const momentsChoisis = (audit, moments) => moments.filter((m) => actifs(audit).some((c) => c.moment === m.id));
+export function premierMomentAFaire(audit, moments) {
+  const choisis = momentsChoisis(audit, moments);
+  return choisis.find((m) => actifs(audit).some((c) => c.moment === m.id && niveau(audit, c) == null)) ?? choisis[0];
+}

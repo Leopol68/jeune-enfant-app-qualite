@@ -24,7 +24,7 @@
   "echelle": [
     {"valeur": 1, "libelle": "Non mis en œuvre / à créer"},
     {"valeur": 2, "libelle": "En cours / partiellement appliqué"},
-    {"valeur": 3, "libelle": "Satisfaisant / conforme"},
+    {"valeur": 3, "libelle": "Satisfaisant"},
     {"valeur": 4, "libelle": "Très satisfaisant / intégré et maîtrisé"}
   ],
   "criteres": [

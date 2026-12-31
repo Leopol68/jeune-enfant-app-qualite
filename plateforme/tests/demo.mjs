@@ -22,7 +22,7 @@ const parcours = async (o, n) => {
   const p = await ouvrir(o); await pret(p);
   // ----- Léa : ses actions et ses lectures -----
   await p.click('.etat-jour:has-text("action")'); await p.waitForSelector('h1:has-text("Nos actions")'); await photo(p, `${n}-lea-actions`);
-  await p.click('.action:has-text("Poser un rappel") >> text=C’est fait'); await p.fill('#fn', 'Rappels posés'); await p.click('text=Oui, c’est fait'); await p.waitForSelector('.groupe:has-text("Edith vérifiera") >> text=Poser un rappel');
+  await p.click('.action:has-text("Poser un rappel") >> text=C’est fait'); await p.fill('#fn', 'Rappels posés'); await p.click('text=Oui, c’est fait'); await p.waitForSelector('.groupe:has-text("on en parle ensemble") >> text=Poser un rappel');
   await p.click('.action:has-text("Noter chaque jour") a.texte'); await p.waitForSelector('dialog .fiche'); await p.click('[aria-label=Fermer]');
   await p.click('.menu >> text=Savoir-faire'); await p.waitForSelector('.conseil:has-text("à lire")'); await p.click('#prot-P01 >> text=Lire et attester'); await photo(p, `${n}-lea-lecture`); await p.check('dialog [type=checkbox]'); await p.click('text=J’atteste l’avoir lue'); await p.waitForSelector('#prot-P01 .lu'); await photo(p, `${n}-lea-protocoles`);
   // ----- Un parent -----
@@ -39,19 +39,19 @@ const parcours = async (o, n) => {
   await p.click('.sous-menu >> text=Protocoles'); await p.waitForSelector('text=Versions en vigueur'); await pdf(p, '#vue > .pdf', 'protocoles'); await photo(p, `${n}-nora-protocoles`);
   await p.click('.totaux li:has-text("Hygiène des professionnels") >> text=Détail'); await p.waitForSelector('.lectures >> text=Léa'); await p.click('[aria-label=Fermer]');
   await p.click('text=Dater plusieurs protocoles'); await p.fill('#vv', '2026-09-01'); await p.fill('#vl', 'Classeur bleu'); await photo(p, `${n}-nora-dater`); await p.click('dialog .bouton'); await p.waitForSelector('text=26 sur 26 datées');
-  await p.click('.sous-menu >> text=Contrôle'); await p.waitForSelector('.points'); await pdf(p, '.pdf', 'controle'); await photo(p, `${n}-nora-controle`);
+  await p.click('.sous-menu >> text=Dossier PMI'); await p.waitForSelector('.points'); await pdf(p, '.pdf', 'controle'); await photo(p, `${n}-nora-controle`);
   await p.click('.echeances li:has-text("eau chaude") >> text=C’est fait'); await p.fill('#fp', 'Rapport n° 88'); await p.click('dialog >> text="Enregistrer"'); await p.waitForSelector('.echeances li:has-text("eau chaude") >> text=Rapport n° 88');
   await p.click('.sous-menu >> text=Projet'); await p.waitForSelector('.chemin'); await photo(p, `${n}-nora-projet`); await p.waitForSelector('text=Avant d’adopter', { state: 'detached' });
   await p.click('.sous-menu >> text=Actions'); await p.click('.action:has-text("Ouvrir un café") >> button:text("Confier")'); await p.selectOption('#mr', '*'); await p.click('text="Enregistrer"'); await p.waitForSelector('text=Enregistré.');
   await p.click('.sous-menu >> text=Projet'); await p.click('text=Adopter cette version'); await p.click('dialog .bouton'); await p.waitForSelector('text=Versions adoptées'); await pdf(p, '.pdf', 'projet'); await p.click('text="Ouvrir"'); await pdf(p, 'dialog .pdf', 'projet-adopte'); await p.click('[aria-label=Fermer]'); await p.click('.sous-menu >> text=Équipe'); await p.waitForSelector('text=Séance par séance');
-  // ----- Edith : vérifier sur place, puis un audit devient des actions -----
+  // ----- Edith : faire le point avec l'équipe, puis un audit devient des actions -----
   await role(p, 'edith'); await p.waitForSelector('.creches'); await photo(p, `${n}-edith-creches`);
   await p.click('.creches li:has-text("Les Ptits castors") h2'); await p.click('.sous-menu >> text=Actions'); await p.waitForSelector('text=Préparer les actions'); await photo(p, `${n}-edith-actions`);
-  await p.click('.action:has-text("Préparer une desserte") >> text=Vérifier sur place'); await p.check('[value=a_reprendre]'); await p.fill('#vn', 'Il manque les verres'); await photo(p, `${n}-edith-verifier`); await p.click('dialog .bouton'); await p.waitForSelector('.mot >> text=Il manque les verres');
-  await p.click('.action:has-text("Poser un rappel") >> text=Vérifier sur place'); await p.check('[value=acquis]'); await p.click('dialog .bouton'); await p.waitForSelector('.groupe:has(h2:has-text("Acquis")) >> text=Poser un rappel');
+  await p.click('.action:has-text("Préparer une desserte") >> text=Faire le point'); await p.check('[value=a_reprendre]'); await p.fill('#vn', 'Il manque les verres'); await photo(p, `${n}-edith-point`); await p.click('dialog .bouton'); await p.waitForSelector('.mot >> text=Il manque les verres');
+  await p.click('.action:has-text("Poser un rappel") >> text=Faire le point'); await p.check('[value=acquis]'); await p.click('dialog .bouton'); await p.waitForSelector('.groupe:has(h2:has-text("En place")) >> text=Poser un rappel');
   await p.click('text=Préparer les actions'); await p.waitForSelector('.point'); assert.equal(await p.locator('.point.ecarte').count(), 1, 'un critère déjà suivi est décoché'); await photo(p, `${n}-edith-preparer`); await p.screenshot({ path: `${SORTIE}q-${n}-edith-preparer-vue.png` });
   await p.fill('#p0t', 'Relire le protocole des biberons'); await p.selectOption('#p0r', 'Nora'); await p.click('text=Enregistrer dans le plan'); await p.waitForSelector('.action:has-text("Relire le protocole des biberons")'); assert.equal(await p.locator('.recu-audit').count(), 0);
-  for (const o2 of ['Familles', 'Protocoles', 'Contrôle', 'Projet', 'Réglages', 'Suivi']) { await p.click(`.sous-menu >> text=${o2}`); await photo(p, `${n}-edith-${o2.toLowerCase()}`); }
+  for (const o2 of ['Familles', 'Protocoles', 'Dossier PMI', 'Projet', 'Réglages', 'Suivi']) { await p.click(`.sous-menu >> text=${o2}`); await photo(p, `${n}-edith-${o2.toLowerCase()}`); }
   await p.click('text=Noter ce que j’observe'); await p.waitForSelector('.observer');
   // ----- Le vrai outil d'audit, relié à la crèche -----
   await p.click('.sous-menu >> text=Audits'); await p.waitForSelector('text=Nouvel audit'); await p.click('text=Choisir les critères'); await p.waitForURL(/criteres/); const id = p.url().match(/audit\/([^/]+)/)[1]; await p.goto(`${SITE}audits/#/audit/${id}`); await p.waitForSelector('.critere');
@@ -69,7 +69,7 @@ try {
   if (!volet || volet === 'divers') {
   // Un audit sans crèche connue : Edith choisit à quelle crèche le relier.
   const p = await ouvrir(TEL); await pret(p); await p.evaluate(() => localStorage.setItem('audits-a-suivre', JSON.stringify([{ audit: 'z', crecheId: null, creche: 'Autre nom', date: '2026-12-01', moyenne: 4, criteres: 1, axes: [], forts: [], points: [] }])));
-  await role(p, 'edith'); await p.selectOption('.recu-audit select', { label: 'Les Renardeaux' }); await p.click('text=Continuer'); await p.click('text=Enregistrer les résultats'); await p.waitForSelector('text=Résultats de l’audit enregistrés'); await p.click('.sous-menu >> text=Familles'); await p.waitForSelector('text=Demander l’avis'); await photo(p, 'tel-vide-familles'); await p.click('.sous-menu >> text=Contrôle'); await p.click('text=Partir d’une liste courante'); await photo(p, 'tel-vide-modele'); await p.click('text=Créer la liste'); await p.waitForSelector('.echeances li:nth-child(13)');
+  await role(p, 'edith'); await p.selectOption('.recu-audit select', { label: 'Les Renardeaux' }); await p.click('text=Continuer'); await p.click('text=Enregistrer les résultats'); await p.waitForSelector('text=Résultats de l’audit enregistrés'); await p.click('.sous-menu >> text=Familles'); await p.waitForSelector('text=Demander l’avis'); await photo(p, 'tel-vide-familles'); await p.click('.sous-menu >> text=Dossier PMI'); await p.click('text=Partir d’une liste courante'); await photo(p, 'tel-vide-modele'); await p.click('text=Créer la liste'); await p.waitForSelector('.echeances li:nth-child(13)');
   // Le QR code de la démo ouvre le questionnaire ; un lien périmé ne bloque pas les autres espaces.
   const q = await ouvrir(TEL); await q.goto(SITE + '?espace=parent'); await q.waitForSelector('text=Commencer'); await q.goto(SITE + '?espace=parent#avis.vieux'); await q.waitForSelector('text=Commencer');
   // Remise à zéro : les exemples reviennent

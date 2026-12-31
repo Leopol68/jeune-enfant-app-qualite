@@ -18,12 +18,12 @@ L'outil d'audit (`web/`) est copié dans `/audits/` au moment de l'assemblage. L
 
 Quatre fonctions, dans `src/qualite.js` et le menu « Qualité » de la direction (« Actions » pour l'équipe, onglets d'une crèche pour Edith) :
 
-- **Actions** : un constat (audit, avis des familles, réunion) devient une action avec une responsable, une date et de quoi se former. L'équipe déclare « C'est fait », seule Edith valide après l'avoir vu sur place. Depuis le bilan d'un audit, « Créer les actions à suivre » transmet les points à travailler par `localStorage` (même adresse).
+- **Actions** : une observation (audit, avis des familles, réunion) devient une action avec une responsable, une date et de quoi se former. L'équipe indique « C'est fait », puis la direction ou Edith en font le point avec elle : « C'est en place » ou « On continue ». Edith accompagne, elle ne contrôle pas : aucun texte affiché ne doit la présenter comme vérificatrice. Depuis le bilan d'un audit, « Créer les actions à suivre » transmet les points à travailler par `localStorage` (même adresse).
 - **Familles** : huit questions sans nom, par un lien ou un QR code (`#avis.<jeton>`). Résultats à partir de cinq réponses.
-- **Contrôle** : versions datées des protocoles, lectures attestées (nominatives), vérifications à échéance, dossier PDF.
+- **Dossier PMI** : versions datées des protocoles, lectures attestées (nominatives), échéances, dossier PDF.
 - **Projet** : le projet d'évaluation se remplit avec ces données ; chaque version adoptée est figée.
 
-Les questions, la liste de vérifications et les textes réglementaires affichés sont à relire par Edith et à vérifier sur Légifrance avant un usage réel.
+Les questions, la liste des échéances et les textes réglementaires affichés sont à relire par Edith et à vérifier sur Légifrance avant un usage réel.
 
 ## Version de démonstration publique
 
@@ -35,7 +35,7 @@ npm run build && node demo/construire.mjs demo/parcours-exemple.json --site   # 
 
 ## Dossiers
 
-- `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `qualite.js` actions, avis, preuves et projet, `etiquettes.js` lecture photo)
+- `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `qualite.js` actions, avis, dossier PMI et projet, `etiquettes.js` lecture photo)
 - `migrations/` : base de données
 - la liste des protocoles est dans `src/protocoles.js`
 - `public/` : écrans ; `mascotte/` : mascotte 3D ; `demo/` : la même appli sur une base en mémoire

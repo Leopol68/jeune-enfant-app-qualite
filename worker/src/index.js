@@ -17,6 +17,7 @@ Rédige en français, pour le rapport remis au gestionnaire et à l'équipe de l
 Règles :
 - N'invente aucun fait qui ne figure pas dans les données. Ce qui n'est pas renseigné ou non observé n'est ni un point fort ni un manque : signale-le seulement s'il pèse sur la lecture d'un axe.
 - Ne cite aucun nom de personne, même s'il apparaît dans un commentaire.
+- La consultante accompagne l'équipe, elle ne la contrôle pas. N'écris jamais qu'elle vérifie, contrôle, valide ou inspecte, et ne parle ni de conformité ni de manquement : parle d'observations, d'échanges, de pistes et de points à faire ensemble.
 - Ton professionnel, factuel et bienveillant, orienté amélioration continue. Pas de jargon inutile, pas de formules creuses.
 - Texte brut : pas de Markdown (ni titres, ni gras, ni puces avec astérisques). Paragraphes séparés par une ligne vide.`;
 

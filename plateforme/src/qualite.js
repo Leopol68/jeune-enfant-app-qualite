@@ -1,4 +1,4 @@
-// Démarche qualité d'une crèche : plan d'actions, avis des familles, preuves pour un contrôle, projet d'évaluation.
+// Démarche qualité d'une crèche : plan d'actions, avis des familles, dossier pour la PMI, projet d'évaluation.
 // « creche » est toujours fourni par l'appelant, après contrôle. role : 'equipe', 'direction' ou 'admin'.
 import { aleatoire, empreinte } from './securite.js';
 import { aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
@@ -92,7 +92,7 @@ async function actions(methode, p, corps, db, creche, moi, role) {
   if (!a) introuvable();
   const mien = role === 'admin' || a.origine !== 'audit' && a.origine !== 'edith'; // la direction ne réécrit pas ce qu'Edith a constaté
   if (methode === 'PATCH') {
-    if (a.statut === 'verifiee') refuser(409, 'Cette action est vérifiée. Elle ne change plus.');
+    if (a.statut === 'verifiee') refuser(409, 'Cette action est en place. Elle ne change plus.');
     const titre = mien && 'titre' in corps ? texte(corps.titre, 300, 'Action') : a.titre;
     const responsable = 'responsable' in corps ? verifierResponsable(corps.responsable, await prenoms(db, creche), a.responsable) : a.responsable;
     const echeance = 'echeance' in corps ? date(corps.echeance, 'Date') : a.echeance;
@@ -106,7 +106,7 @@ async function actions(methode, p, corps, db, creche, moi, role) {
     return { ok: true };
   }
   if (methode === 'DELETE') {
-    if (!gere || !mien || (role !== 'admin' && a.statut === 'verifiee')) refuser(403, 'Cette action vient d’Edith : elle seule peut la supprimer.');
+    if (!gere || !mien || (role !== 'admin' && a.statut === 'verifiee')) refuser(403, 'Cette action vient de la visite d’Edith. Parlez-en avec elle pour la retirer.');
     await db.prepare('DELETE FROM actions WHERE id = ?').bind(a.id).run(); return { ok: true };
   }
   if (methode === 'POST') {
@@ -120,8 +120,8 @@ async function actions(methode, p, corps, db, creche, moi, role) {
       if (!gere && a.responsable !== TOUS && a.responsable !== moi.prenom) refuser(403, 'Cette action est confiée à quelqu’un d’autre.');
       return p[1] === 'faite' ? changer('a_faire', 'faite', 'faite', note) : changer('faite', 'a_faire', 'rouverte', note);
     }
-    if (p[1] === 'verifier') {
-      if (role !== 'admin') refuser(403, 'La vérification se fait sur place, par Edith.');
+    if (p[1] === 'point') {
+      if (!gere) refuser(403, 'Le point se fait ensemble, avec votre direction ou Edith.'); // Edith accompagne : la direction peut conclure sans l'attendre
       if (parmi(corps.constat, ['acquis', 'a_reprendre'], 'Constat') === 'acquis') return changer('faite', 'verifiee', 'verifiee', note);
       const echeance = date(corps.echeance, 'Nouvelle date');
       await changer('faite', 'a_faire', 'a_reprendre', note);
@@ -300,7 +300,7 @@ async function controle(methode, p, corps, db, creche) {
 const RYTHMES = ['mois', 'trimestre', 'semestre'];
 const PAR_DEFAUT = (k) => ({ gestionnaire: '', adresse: k.ville, places: '', salaries: '', direction: '', rythme: 'trimestre', prochaine: plusMois(aujourdhui(), 12),
   objectifs: 'Faire le point sur nos pratiques, valoriser nos points forts, repérer ce qui peut progresser, puis mener des actions concrètes pour les enfants et leurs familles.',
-  participants: 'Toute l’équipe participe à l’auto-évaluation, aux échanges en réunion et aux actions. Les familles donnent leur avis dans une consultation anonyme. Notre accompagnante observe sur place et vérifie les actions.' });
+  participants: 'Toute l’équipe participe à l’auto-évaluation, aux échanges en réunion et aux actions. Les familles donnent leur avis dans une consultation anonyme. Notre accompagnante observe sur place, puis fait le point avec nous sur les actions.' });
 async function donneesProjet(db, creche, vues) {
   const [k, pr, ev, act, co, su, pt] = await Promise.all([
     db.prepare('SELECT nom, ville FROM creches WHERE id = ?').bind(creche).first(), db.prepare('SELECT json FROM projets WHERE creche_id = ?').bind(creche).first(),

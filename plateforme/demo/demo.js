@@ -56,7 +56,7 @@ async function remplir() {
   await remplirQualite({ k, adm, jour });
   await creche('Les Renardeaux', 'Autre ville', { espece: 'renard', nom: 'Rosalie', couleur: '#e0752d', accessoire: 'noeud', teinte: '#2f8f78' }, [['Maya', 'equipe'], ['Jo', 'direction']], jour(-2), ['Mieux se répartir les tâches du matin']);
 }
-// Actions, avis des familles, preuves et projet : tout passe par la vraie API, puis les dates sont reculées pour montrer une histoire.
+// Actions, avis des familles, dossier PMI et projet : tout passe par la vraie API, puis les dates sont reculées pour montrer une histoire.
 async function remplirQualite({ k, adm, jour }) {
   const nora = (m, c, x) => appel(jetons.nora, m, 'equipe/' + c, x).then((r) => r.corps), date = (n) => jour(n).split('-').reverse().join('/');
   const axes = (v) => ['Accueil et bien-être de l’enfant', 'Environnement et aménagement des espaces', 'Partenariat avec les familles', 'Travail d’équipe et dynamique professionnelle', 'Projet éducatif et amélioration continue', 'Sécurité, santé et bientraitance'].map((titre, i) => ({ titre, moyenne: v[i] }));
@@ -71,7 +71,7 @@ async function remplirQualite({ k, adm, jour }) {
     a('70', 2, 'Chaque enfant a un projet d’accueil personnalisé à jour. Trois projets sans date de révision.', 'Relire les projets d’accueil avec les parents et noter la date de révision', '', 25)] });
   const plan = async () => (await nora('GET', 'actions')).actions, par = async (t) => (await plan()).find((x) => x.titre.startsWith(t)).id;
   await appel(k.acces.Sofia, 'POST', `equipe/actions/${await par('Préparer')}/faite`, { note: 'La desserte est prête chaque midi, on ne se lève presque plus.' });
-  const cr = await par('Écrire'); await nora('POST', `actions/${cr}/faite`, { note: 'Deux réunions, deux comptes rendus, signés par toutes.' }); await adm('POST', `creches/${k.id}/actions/${cr}/verifier`, { constat: 'acquis', note: 'Classeur consulté, les absentes ont bien signé.' });
+  const cr = await par('Écrire'); await nora('POST', `actions/${cr}/faite`, { note: 'Deux réunions, deux comptes rendus, lus par toutes.' }); await adm('POST', `creches/${k.id}/actions/${cr}/point`, { constat: 'acquis', note: 'Les absentes se sentent mieux informées, on garde ce rythme.' });
   brut.run("UPDATE actions_journal SET le = ? WHERE quoi = 'creee'", [`${jour(-23)}T09:00:00.000Z`]); brut.run("UPDATE actions_journal SET le = ? WHERE quoi = 'faite'", [`${jour(-4)}T12:30:00.000Z`]); brut.run("UPDATE actions_journal SET le = ? WHERE quoi = 'verifiee'", [`${jour(-1)}T10:00:00.000Z`]);
 
   // Une consultation close il y a six mois, une autre en cours.
@@ -83,7 +83,7 @@ async function remplirQualite({ k, adm, jour }) {
   await nora('POST', 'consultations', { familles: 26, fin: jour(12) }); brut.run('UPDATE consultations SET debut = ? WHERE fermee = 0', [jour(-9)]);
   await repondre(['44344332', '43243432', '34234322', '44343421', '33132322', '44444443', '43233322', '34243432', '44340432', '33233321', '44344432'], [['On sent que notre fille est attendue le matin.', 'Avoir plus de nouvelles de ses jeux, pas seulement de sa sieste.'], ['L’équipe prend le temps.', ''], ['', 'Un café des parents, le samedi ou en fin de journée.'], ['Les sorties tous les jours !', 'Savoir à l’avance les dates de fermeture.'], ['', 'Le soir c’est rapide, on n’ose pas poser de questions.']]);
 
-  // Preuves pour un contrôle.
+  // Dossier pour la PMI.
   const V = 'attestations', lieu = 'Classeur vert, bureau de direction', texte = 'Texte d’exemple, à remplacer par le protocole de la crèche.\n\n# Quand\n\n- En arrivant et avant de partir\n- Avant le repas et la préparation des biberons\n- Après un change, un mouchage, un passage aux toilettes ou au jardin\n\n# Comment\n\nEau et savon, sans oublier les pouces et entre les doigts. Séchage avec un essuie-mains à usage unique.';
   await nora('PUT', V, { protocoles: ['R01', 'R02', 'R03', 'R04', 'R05'], version: jour(-120), revoir: jour(245), lieu }); await nora('PUT', V, { protocoles: ['P02', 'P04', 'P11', 'P12', 'P14'], version: jour(-400), revoir: jour(-35), lieu: 'Classeur bleu, cuisine' }); await nora('PUT', V, { protocoles: ['P01'], version: jour(-20), revoir: jour(345), lieu, texte });
   const { versions } = await nora('GET', V); for (const [n, qui] of ['Nora', 'Inès', 'Sofia', 'Camille', 'Léa'].entries()) for (const [i, v] of versions.entries()) if (v.protocole !== 'P01' ? (i + n) % 5 < (n < 2 ? 5 : 3) || (qui === 'Léa' && v.protocole[0] === 'P') : n < 2) await appel(k.acces[qui], 'POST', `equipe/${V}`, { protocole: v.protocole, version: v.version });

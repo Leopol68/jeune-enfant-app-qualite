@@ -70,7 +70,7 @@ function definition(audit, photos, settings, { axes, echelle }) {
     { columns: [encadre('À travailler', priorites(audit), audit, FOND.travail, '#b04d1c', 'Aucun critère noté 1 ou 2.'), encadre('Points forts', pointsForts(audit), audit, FOND.fort, VERT, 'Aucun critère noté 4.')], columnGap: 12, margin: [0, 0, 0, 16] },
 
     ...(audit.synthese.trim() ? [h1('Synthèse'), para(audit.synthese)] : []),
-    ...(audit.actions.trim() ? [h1('Plan d’actions'), para(audit.actions)] : []),
+    ...(audit.actions.trim() ? [h1('Recommandations'), para(audit.actions)] : []),
     { ...h1('Détail des observations'), pageBreak: 'before' },
   ];
   for (const { axe, criteres, moyenne: m } of resultats) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
 import initSqlJs from 'sql.js';
 import { traiter } from '../src/api.js';
@@ -7,9 +7,10 @@ import { nettoyer } from '../src/etiquettes.js';
 import { codeTemporaire, pasActuel } from '../src/securite.js';
 import { adapter } from './d1.mjs';
 import { castor, parcours, quiz } from './exemple.mjs';
+import { QUESTIONS, plusMois } from '../src/qualite.js';
 
 const SQL = await initSqlJs();
-const MIGRATION = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
+const MIGRATIONS = new URL('../migrations/', import.meta.url), MIGRATION = readdirSync(MIGRATIONS).sort().map((f) => readFileSync(new URL(f, MIGRATIONS), 'utf8')).join('\n');
 const MDP = 'un mot de passe long';
 const IMAGE = 'data:image/jpeg;base64,' + 'A'.repeat(200);
 const EDITH = { email: 'edith@exemple.fr', motdepasse: MDP };
@@ -328,4 +329,101 @@ test('téléphone perdu : un autre administrateur débloque, avec son propre mot
   const r = await ok('POST', 'connexion', EDITH); assert.equal(r.etape, 'activer'); assert.notEqual(r.cle, cleEdith);
   await refus(401, 'POST', 'connexion', { ...EDITH, code: secours[2] });
   assert.equal((await ok('POST', 'connexion', { ...EDITH, code: await codeTemporaire(r.cle) })).secours.length, 8);
+});
+
+// ---------- Démarche qualité ----------
+const jourP = (n) => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date(Date.now() + n * 864e5));
+const action = (o = {}) => ({ titre: 'Rester assise', responsable: 'Léa', echeance: jourP(10), ressource: 'quiz:P01', ...o });
+const audit = (o = {}) => ({ audit: 'a1', le: jourP(-1), moyenne: 2.5, criteres: 12, axes: [{ titre: 'Axe 1', moyenne: 2.5 }], forts: ['Bien'], actions: [action({ critere: '4', source: 'Audit', constat: 'Constat' }), action({ critere: '9', responsable: '' })], ...o });
+const plan = async (c = 'equipe', j = A.direction) => (await ok('GET', `${c}/actions`, undefined, j)).actions;
+const tout = (v) => Object.fromEntries(QUESTIONS.map((q) => [q.id, v]));
+
+test('plan d’actions : de l’audit à la vérification sur place, chacune à sa place', async () => {
+  const adm = `admin/creches/${A.id}`;
+  for (const j of [A.equipe, A.direction]) await refus(403, 'POST', 'equipe/evaluations', audit(), j);
+  assert.equal((await ok('POST', `${adm}/evaluations`, audit(), admin)).ajoutees, 2);
+  assert.equal((await ok('POST', `${adm}/evaluations`, audit(), admin)).ajoutees, 0, 'le même audit envoyé deux fois ne double rien');
+  assert.equal((await plan()).length, 2); assert.equal((await plan('equipe', B.direction)).length, 0);
+  const [a, b] = await plan(); assert.deepEqual([a.ressource.titre, a.journal[0].par, a.origine], ['Quiz test', 'Edith', 'audit']);
+  const u = (x) => `equipe/actions/${x.id}`;
+  await refus(404, 'POST', `${u(a)}/faite`, {}, B.direction); await refus(404, 'PATCH', u(a), {}, B.direction); await refus(404, 'POST', `admin/creches/${B.id}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  await refus(403, 'POST', `${u(b)}/faite`, {}, A.equipe); await refus(403, 'PATCH', u(a), { echeance: jourP(3) }, A.equipe); await refus(403, 'DELETE', u(a), {}, A.equipe); await refus(403, 'POST', 'equipe/actions', action(), A.equipe);
+  // la direction confie et change la date, sans réécrire le constat d'Edith ni effacer son action
+  await ok('PATCH', u(b), { responsable: '*', echeance: jourP(20), titre: 'Autre chose' }, A.direction); await refus(403, 'DELETE', u(b), {}, A.direction);
+  const b2 = (await plan()).find((x) => x.id === b.id); assert.deepEqual([b2.titre, b2.responsable, b2.echeance], ['Rester assise', '*', jourP(20)]);
+  await refus(400, 'PATCH', u(b), { responsable: 'Inconnue' }, A.direction); await refus(400, 'PATCH', u(b), { ressource: 'quiz:absent' }, A.direction);
+  await refus(409, 'POST', `${adm}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  await ok('POST', `${u(a)}/faite`, { note: 'Fait' }, A.equipe); await refus(409, 'POST', `${u(a)}/faite`, {}, A.equipe);
+  await refus(403, 'POST', `${u(a)}/verifier`, { constat: 'acquis' }, A.direction);
+  assert.equal((await ok('GET', 'admin/creches', undefined, admin)).creches.find((k) => k.id === A.id).plan.a_verifier, 1);
+  await refus(400, 'POST', `${adm}/actions/${a.id}/verifier`, { constat: 'a_reprendre', echeance: '' }, admin);
+  assert.equal((await plan()).find((x) => x.id === a.id).statut, 'faite', 'une date oubliée ne change rien');
+  await ok('POST', `${adm}/actions/${a.id}/verifier`, { constat: 'a_reprendre', echeance: jourP(15), note: 'Encore un effort' }, admin);
+  await ok('POST', `${u(a)}/faite`, {}, A.equipe); await ok('POST', `${u(a)}/rouvrir`, {}, A.equipe); await ok('POST', `${u(a)}/faite`, {}, A.equipe);
+  await ok('POST', `${adm}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  const f = (await plan()).find((x) => x.id === a.id); assert.equal(f.statut, 'verifiee'); assert.deepEqual(f.journal.map((j) => j.quoi), ['creee', 'faite', 'a_reprendre', 'faite', 'rouverte', 'faite', 'verifiee']);
+  await refus(409, 'PATCH', u(a), { echeance: jourP(3) }, A.direction); await refus(409, 'POST', `${u(a)}/rouvrir`, {}, A.equipe);
+});
+
+test('plan d’actions : actions de la direction, retard, départ d’une personne', async () => {
+  await ok('POST', 'equipe/actions', action({ origine: 'audit', echeance: jourP(-1) }), A.direction);
+  let [x] = await plan(); assert.deepEqual([x.origine, x.retard, x.parti], ['direction', true, false]);
+  await ok('DELETE', `direction/membres/${A.membre}`, {}, A.direction); [x] = await plan(); assert.deepEqual([x.responsable, x.parti], ['Léa', true]);
+  await ok('PATCH', `equipe/actions/${x.id}`, { titre: 'Nouveau texte', responsable: 'Léa', echeance: x.echeance }, A.direction); // on peut garder l'ancien nom
+  for (const o of [{ titre: ' ' }, { echeance: 'demain' }, { ressource: 'parcours:test' }]) await refus(400, 'POST', 'equipe/actions', action(o), A.direction);
+  await ok('DELETE', `equipe/actions/${x.id}`, {}, A.direction); assert.equal((await plan()).length, 0);
+});
+
+test('avis des familles : anonymes, masqués sous cinq réponses, fermés à la date', async () => {
+  await refus(403, 'GET', 'equipe/consultations', undefined, A.equipe); await refus(403, 'POST', 'equipe/consultations', { fin: jourP(5) }, A.equipe);
+  await refus(400, 'POST', 'equipe/consultations', { fin: jourP(-1) }, A.direction); await ok('POST', 'equipe/consultations', { fin: jourP(5), familles: 20 }, A.direction); await refus(409, 'POST', 'equipe/consultations', { fin: jourP(5) }, A.direction);
+  const { jeton } = await ok('GET', 'equipe/consultations', undefined, A.direction), lien = `avis/${jeton}`;
+  assert.equal((await ok('GET', lien, undefined, '')).questions.length, QUESTIONS.length); await refus(404, 'GET', 'avis/inconnu', undefined, '');
+  await refus(400, 'POST', lien, { reponses: { ...tout(3), accueil: 5 } }, ''); await refus(400, 'POST', lien, { reponses: {} }, '');
+  for (let i = 0; i < 4; i++) await ok('POST', lien, { reponses: tout(4), aime: 'Les sorties' }, '');
+  let [k] = (await ok('GET', 'equipe/consultations', undefined, A.direction)).consultations; assert.deepEqual([k.nombre, k.questions, k.aime.length], [4, null, 0]);
+  await ok('POST', lien, { reponses: { ...tout(2), place: 0 } }, '');
+  [k] = (await ok('GET', `admin/creches/${A.id}/consultations`, undefined, admin)).consultations; assert.equal(k.questions[0].moyenne, 3.6); assert.deepEqual([k.questions.at(-1).nombre, k.questions.at(-1).moyenne], [4, 4], '« je ne sais pas » ne compte pas');
+  assert.deepEqual(brut.exec('SELECT * FROM avis')[0].columns, ['id', 'consultation_id', 'reponses', 'aime', 'change']);
+  assert.equal((await ok('GET', 'equipe/consultations', undefined, B.direction)).consultations.length, 0); await refus(404, 'POST', `equipe/consultations/${k.id}/fermer`, {}, B.direction);
+  for (let i = 0; i < 40; i++) await appel('POST', lien, { reponses: tout(1) }, '', '5.5.5.5'); await refus(429, 'POST', lien, { reponses: tout(1) }, '', '5.5.5.5'); await ok('POST', lien, { reponses: tout(4) }, '', '6.6.6.6');
+  await ok('POST', `equipe/consultations/${k.id}/fermer`, {}, A.direction); assert.equal((await ok('GET', lien, undefined, '')).ouverte, false); await refus(409, 'POST', lien, { reponses: tout(4) }, '');
+  await ok('POST', 'equipe/actions', action({ origine: 'familles', ref: `familles:${k.id}:place` }), A.direction); await refus(409, 'POST', 'equipe/actions', action({ origine: 'familles', ref: `familles:${k.id}:place` }), A.direction);
+});
+
+test('attestations : nominatives, liées à une version, gardées après un départ', async () => {
+  const v = (o) => ({ protocoles: ['P01', 'R03'], version: jourP(-30), revoir: jourP(300), lieu: 'Classeur', ...o }), lire = { protocole: 'P01', version: jourP(-30) };
+  await refus(403, 'PUT', 'equipe/attestations', v(), A.equipe); await refus(404, 'POST', 'equipe/attestations', lire, A.equipe);
+  for (const o of [{ protocoles: [] }, { protocoles: ['X'] }, { version: jourP(2) }, { revoir: jourP(-40) }, { lieu: '' }]) await refus(400, 'PUT', 'equipe/attestations', v(o), A.direction);
+  await ok('PUT', 'equipe/attestations', v(), A.direction); await ok('POST', 'equipe/attestations', lire, A.equipe); await ok('POST', 'equipe/attestations', lire, A.equipe); await refus(404, 'POST', 'equipe/attestations', lire, B.equipe); await refus(403, 'POST', `admin/creches/${A.id}/attestations`, lire, admin);
+  const p01 = async () => (await ok('GET', 'equipe/attestations', undefined, A.direction)).versions.find((x) => x.protocole === 'P01');
+  assert.deepEqual([(await p01()).lus.map((x) => x.prenom), (await p01()).manquent], [['Léa'], ['Nora']]);
+  assert.ok(!JSON.stringify(await ok('GET', 'equipe/attestations', undefined, A.equipe)).includes('Nora'));
+  await ok('PUT', 'equipe/attestations', v({ protocoles: ['P01'], version: jourP(-1) }), A.direction); assert.deepEqual((await p01()).lus, [], 'une nouvelle version est à relire'); await refus(409, 'POST', 'equipe/attestations', lire, A.equipe);
+  await ok('POST', 'equipe/attestations', { ...lire, version: jourP(-1) }, A.equipe); await ok('DELETE', `direction/membres/${A.membre}`, {}, A.direction);
+  assert.deepEqual([(await p01()).lus.length, (await p01()).partis], [0, 1]); assert.equal(brut.exec('SELECT COUNT(*) FROM attestations')[0].values[0][0], 2);
+});
+
+test('échéances et contrôle : prochaine date calculée, crèche par crèche', async () => {
+  assert.deepEqual([plusMois('2026-01-31', 1), plusMois('2028-02-29', 12), plusMois('2026-12-31', 6), plusMois('2026-11-15', 2)], ['2026-02-28', '2029-02-28', '2027-06-30', '2027-01-15']);
+  for (const c of ['echeances', 'controle', 'projet']) await refus(403, 'GET', `equipe/${c}`, undefined, A.equipe);
+  await ok('POST', 'equipe/echeances', { echeances: [{ nom: 'Extincteurs', mois: 12, prochaine: jourP(-2) }] }, A.direction); const [e] = (await ok('GET', 'equipe/echeances', undefined, A.direction)).echeances; assert.equal(e.jours, -2);
+  await refus(404, 'POST', `equipe/echeances/${e.id}/faite`, { le: jourP(0) }, B.direction); await refus(400, 'POST', `equipe/echeances/${e.id}/faite`, { le: jourP(1) }, A.direction);
+  await ok('POST', `equipe/echeances/${e.id}/faite`, { le: jourP(0), preuve: 'Rapport 12' }, A.direction);
+  const c = await ok('GET', 'equipe/controle', undefined, A.direction); assert.deepEqual([c.echeances[0].prochaine, c.echeances[0].faites[0].preuve, c.attendues, c.projet], [plusMois(jourP(0), 12), 'Rapport 12', 0, null]);
+  assert.equal((await ok('GET', 'equipe/controle', undefined, B.direction)).echeances.length, 0);
+});
+
+test('projet d’évaluation : rempli par les données, adopté complet, puis figé', async () => {
+  const p = async (j = A.direction) => ok('GET', 'equipe/projet', undefined, j), adopter = [{ le: jourP(0) }, A.direction];
+  await refus(409, 'POST', 'equipe/projet/adopter', ...adopter);
+  const { saisi } = await p(); await refus(400, 'PUT', 'equipe/projet', { ...saisi, places: 'trente' }, A.direction);
+  await ok('PUT', 'equipe/projet', { ...saisi, gestionnaire: 'G', adresse: 'Rue', places: '30' }, A.direction); await refus(409, 'POST', 'equipe/projet/adopter', ...adopter);
+  await ok('POST', `admin/creches/${A.id}/evaluations`, audit(), admin); await refus(409, 'POST', 'equipe/projet/adopter', ...adopter); // une action reste à confier
+  for (const x of await plan()) await ok('PATCH', `equipe/actions/${x.id}`, { responsable: 'Léa' }, A.direction);
+  await refus(400, 'POST', 'equipe/projet/adopter', { le: jourP(1) }, A.direction); await ok('POST', 'equipe/projet/adopter', ...adopter);
+  await ok('PUT', 'equipe/projet', { ...(await p()).saisi, gestionnaire: 'Changé' }, A.direction);
+  const { versions } = await p(), v = await ok('GET', `equipe/projet/versions/${versions[0].id}`, undefined, A.direction); assert.deepEqual([v.saisi.gestionnaire, v.plan.length, v.evaluation.moyenne, v.adopte_le], ['G', 2, 2.5, jourP(0)]);
+  await refus(404, 'GET', `equipe/projet/versions/${versions[0].id}`, undefined, B.direction); assert.equal((await p(B.direction)).versions.length, 0);
+  await ok('DELETE', `admin/creches/${A.id}`, { confirmation: 'A' }, admin); for (const t of ['actions', 'actions_journal', 'evaluations', 'projets', 'projets_versions']) assert.equal(brut.exec(`SELECT COUNT(*) FROM ${t}`)[0].values[0][0], 0, t);
 });

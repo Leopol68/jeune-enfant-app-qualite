@@ -14,6 +14,17 @@ La crèche d'une équipe vient de sa session, jamais de la requête : une équip
 
 L'outil d'audit (`web/`) est copié dans `/audits/` au moment de l'assemblage. L'onglet « Audits » d'une crèche l'ouvre sur cette crèche.
 
+## Démarche qualité
+
+Quatre fonctions, dans `src/qualite.js` et le menu « Qualité » de la direction (« Actions » pour l'équipe, onglets d'une crèche pour Edith) :
+
+- **Actions** : un constat (audit, avis des familles, réunion) devient une action avec une responsable, une date et de quoi se former. L'équipe déclare « C'est fait », seule Edith valide après l'avoir vu sur place. Depuis le bilan d'un audit, « Créer les actions à suivre » transmet les points à travailler par `localStorage` (même adresse).
+- **Familles** : huit questions sans nom, par un lien ou un QR code (`#avis.<jeton>`). Résultats à partir de cinq réponses.
+- **Contrôle** : versions datées des protocoles, lectures attestées (nominatives), vérifications à échéance, dossier PDF.
+- **Projet** : le projet d'évaluation se remplit avec ces données ; chaque version adoptée est figée.
+
+Les questions, la liste de vérifications et les textes réglementaires affichés sont à relire par Edith et à vérifier sur Légifrance avant un usage réel.
+
 ## Version de démonstration publique
 
 En phase de test, GitHub Pages publie la même appli sans comptes : une base dans le navigateur, trois boutons pour changer d'espace, et l'outil d'audit dans `audits/`. Les écrans de comptes sont masqués par `sansComptes()` et restent actifs dans la version hébergée. Chaque appareil garde ses propres essais. N'y mettre que des contenus d'exemple : l'adresse est publique.
@@ -24,11 +35,11 @@ npm run build && node demo/construire.mjs demo/parcours-exemple.json --site   # 
 
 ## Dossiers
 
-- `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `etiquettes.js` lecture photo)
+- `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `qualite.js` actions, avis, preuves et projet, `etiquettes.js` lecture photo)
 - `migrations/` : base de données
 - la liste des protocoles est dans `src/protocoles.js`
 - `public/` : écrans ; `mascotte/` : mascotte 3D ; `demo/` : la même appli sur une base en mémoire
-- `tests/` : API et parcours complet
+- `tests/` : API, parcours complet (`e2e.mjs`), quatre fonctions qualité sur la démo construite (`demo.mjs`)
 
 ## Essayer sur son ordinateur
 

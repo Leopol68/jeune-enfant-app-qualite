@@ -1,7 +1,11 @@
 // Espace équipe : accueil, séances, auto-évaluation, quiz, vue de la direction.
-import { afficher, aller, api, bulle, etat, html, ico, mascotte3d, message, pluriel, sansComptes } from './outils.js';
+import { afficher, aller, api, bulle, dateFr, etat, html, ico, mascotte3d, message, pluriel, sansComptes } from './outils.js';
 import { ecranPersonnes } from './personnes.js';
-import { vueProtocoles } from './protocoles.js';
+import { TOUS, ecranActions } from './actions.js';
+import { ecranControle } from './controle.js';
+import { ecranFamilles } from './familles.js';
+import { ecranProjet } from './projet.js';
+import { ecranProtocolesGestion } from './protocoles.js';
 import { NIVEAUX, vueSuivi } from './suivi.js';
 
 const masc = () => etat.moi.creche.mascotte;
@@ -21,8 +25,11 @@ function prochaine(d) {
 }
 
 export async function accueil(page, sortir) {
-  const [d, s, h, pr] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene'), api('GET', 'equipe/protocoles')]);
+  const gere = etat.moi.compte.role === 'direction';
+  const [d, s, h, pr, ac, at, co] = await Promise.all([api('GET', 'equipe/accueil'), api('GET', 'equipe/stock'), api('GET', 'equipe/hygiene'), api('GET', 'equipe/protocoles'), api('GET', 'equipe/actions'), api('GET', 'equipe/attestations'), gere ? api('GET', 'equipe/controle') : null]);
   const nbProt = pr.groupes.reduce((t, g) => t + g.protocoles.length, 0), dits = Object.keys(pr.statuts).length, inconnus = Object.values(pr.statuts).filter((x) => x === 'non_connu').length;
+  const ouvertes = ac.actions.filter((a) => a.statut === 'a_faire'), miennes = ouvertes.filter((a) => gere || a.responsable === ac.moi || a.responsable === TOUS), retard = miennes.filter((a) => a.retard).length, aConfier = gere ? ouvertes.filter((a) => !a.responsable).length : 0, aLire = at.versions.filter((v) => !v.atteste).length;
+  const dates = co?.echeances.filter((e) => e.jours <= 30) ?? [], depassees = dates.filter((e) => e.jours < 0).length;
   const m = masc(), p = prochaine(d), prog = d.programme;
   const jeter = s.produits.filter((x) => x.jours < 0).length, vite = s.produits.filter((x) => x.jours >= 0 && x.jours <= 2).length;
   const jour = h.taches.filter((t) => t.frequence === 'jour'), total = jour.reduce((t, x) => t + x.fois, 0), faits = jour.reduce((t, x) => t + Math.min(x.fois, x.passages.length), 0);
@@ -34,8 +41,10 @@ export async function accueil(page, sortir) {
     <div class="aujourdhui">
       <a class="etat-jour ${jeter ? 'urgent' : vite ? 'attention' : ''}" href="#stocks">${ico('stock')}<span><b>${jeter ? `${pluriel(jeter, 'produit')} à retirer` : vite ? `${pluriel(vite, 'produit')} à utiliser vite` : s.produits.length ? 'Stocks à jour' : 'Aucun produit enregistré'}</b><small>${jeter ? 'Date limite dépassée' : vite ? 'Dans les deux jours' : s.produits.length ? 'Rien d’urgent' : 'Ajoutez votre première livraison'}</small></span>${ico('suite')}</a>
       <a class="etat-jour" href="#hygiene">${ico('propre')}<span><b>${total ? (faits >= total ? 'Nettoyage du jour terminé' : `Nettoyage : ${faits} sur ${total}`) : 'Nettoyage à organiser'}</b><small>${total ? (faits >= total ? 'Merci à toute l’équipe' : `Encore ${pluriel(total - faits, 'passage')} aujourd’hui`) : 'La direction peut créer la liste'}</small></span>${ico('suite')}</a>
-      <a class="etat-jour" href="#savoir.protocoles">${ico('audit')}<span><b>${dits < nbProt ? `Protocoles : ${dits} sur ${nbProt}` : inconnus ? `${pluriel(inconnus, 'protocole')} à découvrir` : 'Tous les protocoles connus'}</b><small>${dits < nbProt ? 'Dites ceux que vous connaissez' : inconnus ? 'Ceux que vous ne connaissez pas encore' : 'Merci d’avoir répondu'}</small></span>${ico('suite')}</a></div>
-    ${d.revue && !sansComptes() ? html`<p class="conseil"><b>Qui travaille encore ici ?</b> La liste des accès n’a pas été relue depuis trois mois. <a class="texte" href="#equipe.personnes">Relire la liste</a></p>` : ''}
+      ${ac.actions.length ? html`<a class="etat-jour ${retard ? 'urgent' : miennes.length && miennes[0].jours <= 7 ? 'attention' : ''}" href="#${gere ? 'qualite.actions' : 'actions'}">${ico('drapeau')}<span><b>${retard ? `${pluriel(retard, 'action')} en retard` : aConfier ? `${pluriel(aConfier, 'action')} à confier` : miennes.length ? (gere ? `${pluriel(miennes.length, 'action')} en cours` : `${pluriel(miennes.length, 'action')} pour vous`) : 'Actions à jour'}</b><small>${miennes.length ? `La prochaine : ${dateFr(miennes[0].echeance)}` : 'Rien à faire de votre côté'}</small></span>${ico('suite')}</a>` : ''}
+      ${dates.length ? html`<a class="etat-jour ${depassees ? 'urgent' : 'attention'}" href="#qualite.controle">${ico('calendrier')}<span><b>${depassees ? `${pluriel(depassees, 'vérification')} en retard` : `${pluriel(dates.length, 'vérification')} à prévoir`}</b><small>${dates[0].nom}</small></span>${ico('suite')}</a>` : ''}
+      <a class="etat-jour" href="#savoir.protocoles">${ico('audit')}<span><b>${aLire ? `${pluriel(aLire, 'protocole')} à lire` : dits < nbProt ? `Protocoles : ${dits} sur ${nbProt}` : inconnus ? `${pluriel(inconnus, 'protocole')} à découvrir` : 'Tous les protocoles connus'}</b><small>${aLire ? 'Attestez votre lecture' : dits < nbProt ? 'Dites ceux que vous connaissez' : inconnus ? 'Ceux que vous ne connaissez pas encore' : 'Merci d’avoir répondu'}</small></span>${ico('suite')}</a></div>
+    ${d.revue && !sansComptes() ? html`<p class="conseil"><b>Qui travaille encore ici ?</b> La liste des accès n’a pas été relue depuis trois mois. <a class="texte" href="#qualite.personnes">Relire la liste</a></p>` : ''}
     ${prog && prog.semaine >= 1 ? chemin(d) : ''}
     ${prog?.objectifs.length ? html`<section class="bloc"><h2>Ce que nous voulons ensemble</h2><ul class="objectifs">${prog.objectifs.map((o) => html`<li>${o}</li>`)}</ul></section>` : ''}
     ${sansComptes() ? '' : html`<button class="discret mobile" data-a="sortir">${etat.moi.compte.prenom}, quitter mon espace</button>`}`, { geste: repondre, sortir });
@@ -56,7 +65,7 @@ function chemin(d) {
 }
 
 // ---------- Étapes plein écran ----------
-function etapes(appli, titre, i, n, contenu, actions) {
+export function etapes(appli, titre, i, n, contenu, actions) {
   afficher(appli, html`<div class="plein"><header><button class="rond" data-a="quitter" aria-label="Quitter">${ico('croix')}</button><div class="avance" role="progressbar" aria-label="${titre}" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${i}"><i style="width:${(i / n) * 100}%"></i></div></header><main>${contenu}</main></div>`, { quitter: () => aller('accueil'), ...actions });
   scrollTo(0, 0);
 }
@@ -131,12 +140,16 @@ export async function quiz(appli, id) {
   montrer(0);
 }
 
-export async function direction(page, onglet) {
-  const o = onglet === 'personnes' && !sansComptes() ? 'personnes' : 'resultats';
-  afficher(page, html`<header class="titre"><h1>Mon équipe</h1></header>
-    ${sansComptes() ? '' : html`<nav class="sous-menu" aria-label="Mon équipe">${[['resultats', 'Résultats'], ['personnes', 'Arrivées et départs']].map(([x, t]) => html`<a href="#equipe.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav>`}<div id="vue"></div>`, {});
-  const vue = page.querySelector('#vue');
-  if (o === 'personnes') return ecranPersonnes(vue, { base: 'direction', creche: etat.moi.creche });
-  const [s, pr] = await Promise.all([api('GET', 'direction'), api('GET', 'direction/protocoles')]);
-  afficher(vue, html`<p class="note">Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p>${vueSuivi(s, masc())}${vueProtocoles(pr)}`, {});
+// ---------- La démarche qualité, pour la direction ----------
+const VUES = { actions: ['Actions', ecranActions], familles: ['Familles', ecranFamilles], protocoles: ['Protocoles', ecranProtocolesGestion], controle: ['Contrôle', ecranControle], projet: ['Projet d’évaluation', ecranProjet], equipe: ['Équipe', ecranEquipe], personnes: ['Arrivées et départs', (vue) => ecranPersonnes(vue, { base: 'direction', creche: etat.moi.creche })] };
+export async function qualite(page, onglet) {
+  const liste = Object.entries(VUES).filter(([x]) => x !== 'personnes' || !sansComptes()), o = liste.some(([x]) => x === onglet) ? onglet : 'actions';
+  afficher(page, html`<header class="titre"><h1>Qualité</h1></header><nav class="sous-menu" aria-label="Qualité">${liste.map(([x, [t]]) => html`<a href="#qualite.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav><div id="vue"></div>`, {});
+  page.querySelector('.sous-menu [aria-current]').scrollIntoView({ block: 'nearest', inline: 'center' });
+  await VUES[o][1](page.querySelector('#vue'), { base: 'equipe', totaux: 'direction/protocoles', role: 'direction', creche: etat.moi.creche.nom, mascotte: masc(),
+    liens: { actions: 'qualite.actions', familles: 'qualite.familles', protocoles: 'qualite.protocoles', projet: 'qualite.projet', equipe: 'qualite.equipe', hygiene: 'hygiene', stocks: 'stocks', audit: null } });
 }
+async function ecranEquipe(vue) {
+  afficher(vue, html`<p class="note">Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p>${vueSuivi(await api('GET', 'direction'), masc())}`, {});
+}
+export const mesActions = (page) => ecranActions(page, { base: 'equipe', role: 'equipe', creche: etat.moi.creche.nom, mascotte: masc() });

@@ -2,8 +2,11 @@
 import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, jourLocal, mascotte3d, message, pluriel, route, sansComptes, encadree, vignette } from '../js/outils.js';
 import { NIVEAUX, vueSuivi } from '../js/suivi.js';
 import { ecranPersonnes } from '../js/personnes.js';
-import { pdfProtocoles, vueProtocoles } from '../js/protocoles.js';
-import { zonePdf } from '../js/pdf.js';
+import { ecranProtocolesGestion } from '../js/protocoles.js';
+import { ecranActions, rattacher, vueARattacher } from '../js/actions.js';
+import { ecranControle } from '../js/controle.js';
+import { ecranFamilles } from '../js/familles.js';
+import { ecranProjet } from '../js/projet.js';
 import { ecranStock } from '../js/stock.js';
 import { ecranHygiene } from '../js/hygiene.js';
 import { sortir } from '../js/app.js';
@@ -32,6 +35,7 @@ function aFaire(k) {
   const e = k.etat;
   if (k.terminee || !k.actif) return ['Location terminée', ''];
   if (k.questions) return [`${pluriel(k.questions, 'question')} de l’équipe`, 'questions'];
+  if (k.plan.a_verifier) return [`${pluriel(k.plan.a_verifier, 'action')} à vérifier sur place`, 'actions'];
   if (!k.membres && !sansComptes()) return ['Créer l’accès de la directrice', 'equipe'];
   if (!e) return ['Lancer un parcours', 'suivi'];
   if (e.observe < e.criteres && e.semaine <= 2) return [`Observation de départ : ${e.observe} sur ${e.criteres}`, 'observer'];
@@ -41,10 +45,10 @@ function aFaire(k) {
 async function creches(page) {
   const { creches: l } = await api('GET', 'admin/creches');
   afficher(page, html`<header class="titre avec-action"><div><h1>Mes crèches</h1>${l.length ? html`<p>${pluriel(l.filter((k) => k.actif && !k.terminee).length, 'crèche accompagnée', 'crèches accompagnées')}</p>` : ''}</div><a class="bouton" href="#nouvelle">${ico('plus')} Nouvelle crèche</a></header>
-    ${l.length ? html`<ul class="creches">${l.map((k) => { const [t, o] = aFaire(k), e = k.etat; return html`<li class="${k.actif && !k.terminee ? '' : 'finie'}"><a href="#creche.${k.id}">${vignette(k.mascotte)}<h2>${k.nom}</h2><p>${[k.ville, pluriel(k.membres, 'personne')].filter(Boolean).join(', ')}</p>
-        ${e ? html`<div class="jauge"><i style="width:${Math.max(2, e.part * 100)}%"></i></div><p><b>${e.semaine > e.semaines ? 'Parcours terminé' : e.semaine < 1 ? 'Démarre bientôt' : `Semaine ${e.semaine} sur ${e.semaines}`}</b>, ${e.titre}</p>` : html`<p>Pas encore de parcours</p>`}</a>
+    ${vueARattacher(l)}${l.length ? html`<ul class="creches">${l.map((k) => { const [t, o] = aFaire(k), e = k.etat; return html`<li class="${k.actif && !k.terminee ? '' : 'finie'}"><a href="#creche.${k.id}">${vignette(k.mascotte)}<h2>${k.nom}</h2><p>${[k.ville, pluriel(k.membres, 'personne')].filter(Boolean).join(', ')}</p>
+        ${e ? html`<div class="jauge"><i style="width:${Math.max(2, e.part * 100)}%"></i></div><p><b>${e.semaine > e.semaines ? 'Parcours terminé' : e.semaine < 1 ? 'Démarre bientôt' : `Semaine ${e.semaine} sur ${e.semaines}`}</b>, ${e.titre}</p>` : html`<p>Pas encore de parcours</p>`}${k.plan.total ? html`<p>Plan d’actions : ${pluriel(k.plan.total, 'action')}${k.plan.retard ? html`, <b class="en-retard">${k.plan.retard} en retard</b>` : ''}</p>` : ''}</a>
         ${t ? html`<a class="a-faire" href="#creche.${k.id}.${o}">${t} ${o ? ico('suite') : ''}</a>` : html`<span class="a-faire ok">Rien à faire pour l’instant</span>`}</li>`; })}</ul>`
-      : bulle(INITIALE, html`<p>Bienvenue dans votre espace. Commencez par créer une crèche et choisir sa mascotte.</p>`)}`, {});
+      : bulle(INITIALE, html`<p>Bienvenue dans votre espace. Commencez par créer une crèche et choisir sa mascotte.</p>`)}`, { rattacher });
 }
 
 // ---------- Mascotte sur mesure ----------
@@ -70,17 +74,19 @@ function nouvelle(page) {
 }
 
 // ---------- Une crèche ----------
-const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', protocoles: 'Protocoles', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
+// Observer s'ouvre depuis Suivi, Mascotte depuis Réglages : le menu garde ce qui sert à chaque visite.
+const CACHES = { observer: 'suivi', mascotte: 'reglages' };
+const ONGLETS = { suivi: 'Suivi', observer: 'Observer', audits: 'Audits', actions: 'Actions', familles: 'Familles', protocoles: 'Protocoles', controle: 'Contrôle', projet: 'Projet', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
 async function creche(page, id, onglet) {
   const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
   const o = ONGLETS[onglet] && onglet !== 'audits' && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
   const tete = html`<header class="titre creche-tete">${vignette(k.mascotte)}<div><a class="texte" href="#creches">${ico('retour')} Mes crèches</a><h1>${k.nom}</h1></div></header>
-    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => x !== 'equipe' || !sansComptes()).map(([x, t]) => (x !== 'audits' ? html`<a href="#creche.${id}.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>` : encadree() ? '' : html`<a href="${sansComptes() ? 'audits/' : '/audits/'}#/creche/${[k.id, k.nom, k.ville].map(encodeURIComponent).join('/')}">${t}</a>`))}</nav><div id="vue"></div>`;
+    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => !CACHES[x] && (x !== 'equipe' || !sansComptes())).map(([x, t]) => (x !== 'audits' ? html`<a href="#creche.${id}.${x}" ${x === (CACHES[o] ?? o) ? html`aria-current="page"` : ''}>${t}</a>` : encadree() ? '' : html`<a href="${sansComptes() ? 'audits/' : '/audits/'}#/creche/${[k.id, k.nom, k.ville].map(encodeURIComponent).join('/')}">${t}</a>`))}</nav><div id="vue"></div>`;
   const montrer = (c, a = {}) => { afficher(page, tete, a); afficher(page.querySelector('#vue'), c, a); page.querySelector('.sous-menu [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); };
 
   if (o === 'suivi') {
     const { contenus: l } = await api('GET', 'admin/contenus'), parcours = l.filter((c) => c.type === 'parcours'), p = d.suivi.programme;
-    return montrer(html`${vueSuivi(d.suivi, k.mascotte, 'admin')}<section class="bloc"><h2>${p ? 'Parcours et objectifs' : 'Lancer un parcours'}</h2>
+    return montrer(html`${p ? html`<a class="etat-jour" href="#creche.${id}.observer">${ico('audit')}<span><b>Noter ce que j’observe</b><small>Au départ et à la fin du parcours</small></span>${ico('suite')}</a>` : ''}${vueSuivi(d.suivi, k.mascotte, 'admin')}<section class="bloc"><h2>${p ? 'Parcours et objectifs' : 'Lancer un parcours'}</h2>
       ${parcours.length ? html`<form data-f="lancer"><div class="deux"><div><label for="par">Parcours</label><select id="par" name="parcours">${parcours.map((c) => html`<option value="${c.id}" ${p?.parcours.id === c.id ? html`selected` : ''}>${c.titre}</option>`)}</select></div><div><label for="deb">Premier jour</label><input id="deb" type="date" name="debut" value="${p?.debut ?? jourLocal()}" required></div></div>
         <fieldset class="simple"><legend>Objectifs convenus avec l’équipe, trois au plus</legend>${[0, 1, 2].map((i) => html`<input name="o${i}" maxlength="200" aria-label="Objectif ${i + 1}" value="${p?.objectifs[i] ?? ''}">`)}</fieldset><button class="bouton">${p ? 'Enregistrer' : 'Lancer le parcours'}</button></form>` : html`<p>Aucun parcours dans vos contenus.</p><a class="bouton" href="#contenus">Importer un parcours</a>`}</section>`, {
       lancer: async (f) => { await api('PUT', `${base}/programme`, { parcours: f.parcours, debut: f.debut, objectifs: [f.o0, f.o1, f.o2] }); message(p ? 'Enregistré.' : 'Parcours lancé.'); await recharger(); },
@@ -96,7 +102,12 @@ async function creche(page, id, onglet) {
     });
   }
   if (o === 'equipe') { montrer(html`<div id="personnes"></div>`, {}); return ecranPersonnes(page.querySelector('#personnes'), { base, creche: k, admin: true }); }
-  if (o === 'protocoles') { const d = await api('GET', `${base}/protocoles`); montrer(html`<div class="pdf"></div>${vueProtocoles(d)}`); return zonePdf(page.querySelector('#vue .pdf'))(pdfProtocoles(d, k.nom)); }
+  const outil = { actions: ecranActions, familles: ecranFamilles, protocoles: ecranProtocolesGestion, controle: ecranControle, projet: ecranProjet }[o];
+  if (outil) {
+    const lien = (x) => `creche.${id}.${x}`, toutes = o === 'actions' ? (await api('GET', 'admin/creches')).creches : [];
+    montrer('');
+    return outil(page.querySelector('#vue'), { base, totaux: `${base}/protocoles`, role: 'admin', id, toutes, creche: k.nom, mascotte: k.mascotte, liens: { ...Object.fromEntries(['actions', 'familles', 'protocoles', 'projet', 'hygiene', 'stocks'].map((x) => [x, lien(x)])), equipe: lien('suivi'), audit: lien('actions') } });
+  }
   if (o === 'questions') {
     const { questions: l } = await api('GET', `${base}/questions`);
     return montrer(l.length ? html`<ul class="questions">${l.map((q) => html`<li class="bloc"><p><b>${q.prenom}</b>, le ${dateFr(q.le.slice(0, 10))}</p><p class="retenir">${q.texte}</p>${q.reponse ? html`<p class="reponse">${q.reponse}</p>` : html`<form data-f="repondre" data-id="${q.id}"><label for="r${q.id}">Votre réponse</label><textarea id="r${q.id}" name="reponse" rows="3" maxlength="2000" required placeholder="Une piste, une fiche à relire, ou « on en parle à ma prochaine visite »"></textarea><button class="bouton">Répondre à ${q.prenom}</button></form>`}</li>`)}</ul>`
@@ -117,6 +128,7 @@ async function creche(page, id, onglet) {
   montrer(html`<form class="bloc" data-f="garder"><h2>Fiche</h2><div class="deux"><div><label for="nom">Nom</label><input id="nom" name="nom" value="${k.nom}" required maxlength="80"></div><div><label for="ville">Ville</label><input id="ville" name="ville" value="${k.ville}" maxlength="80"></div></div>
       <label for="fin">Dernier jour de location</label><input id="fin" type="date" name="fin" value="${k.fin ?? ''}"><p class="note">Le lendemain, l’accès de l’équipe se ferme tout seul. Les données restent ici. Vide : pas de fin prévue.</p>
       <label for="lec">Lectures photo par mois</label><input id="lec" type="number" name="lectures_mois" min="0" max="5000" value="${k.lectures_mois}" required><p class="note">${pluriel(k.lectures, 'utilisée')} ce mois-ci. En plus, chaque personne est limitée à 10 par jour. Mettez 0 pour couper la lecture photo.</p><button class="bouton">Enregistrer</button></form>
+    <a class="etat-jour" href="#creche.${id}.mascotte">${vignette(k.mascotte)}<span><b>La mascotte</b><small>${k.mascotte.nom}, à changer quand vous voulez</small></span>${ico('suite')}</a>
     <section class="bloc danger"><h2>Supprimer la crèche</h2><p>Efface définitivement l’équipe, les résultats, les stocks et le registre de nettoyage.</p><form data-f="supprimer"><label for="conf">Pour confirmer, recopiez « ${k.nom} »</label><input id="conf" name="confirmation" required autocomplete="off"><button class="bouton rouge">Supprimer définitivement</button></form></section>`, {
     garder: async (f) => { await api('PATCH', base, { nom: f.nom, ville: f.ville, fin: f.fin || null, lectures_mois: Number(f.lectures_mois) }); message('Enregistré.'); await recharger(); },
     supprimer: async (f) => { await api('DELETE', base, f); message('Crèche supprimée.'); aller('creches'); },

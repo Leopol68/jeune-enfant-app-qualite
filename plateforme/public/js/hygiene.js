@@ -1,5 +1,6 @@
 // Suivi du nettoyage et de la désinfection.
-import { afficher, api, bulle, confirmer, dateCourte, dateFr, fenetre, heure, html, ico, imprimer, jourLocal, message, pluriel } from './outils.js';
+import { afficher, api, bulle, confirmer, dateCourte, dateFr, fenetre, heure, html, ico, jourLocal, message, pluriel } from './outils.js';
+import { zonePdf } from './pdf.js';
 
 // Point de départ à adapter au plan de nettoyage de la crèche. Les produits et dosages restent ceux de son protocole.
 export const MODELE = [
@@ -59,12 +60,22 @@ export async function ecranHygiene(page, ctx) {
     });
   }
   function registre() {
-    const f = fenetre('Registre', html`<form class="periode" data-f="voir"><label>Du<input type="date" name="du" value="${jourLocal(-30)}" required></label><label>au<input type="date" name="au" value="${jourLocal()}" required></label><button class="bouton doux">Afficher</button></form><div class="defile"></div><button class="bouton doux" data-a="imprimer">${ico('imprimer')} Imprimer</button>`, {
-      imprimer, voir: async ({ du, au }) => {
+    const f = fenetre('Registre', html`<form class="periode" data-f="voir"><label>Du<input type="date" name="du" value="${jourLocal(-30)}" required></label><label>au<input type="date" name="au" value="${jourLocal()}" required></label><button class="bouton doux">Afficher</button></form><div class="pdf"></div><div class="defile"></div>`, {
+      voir: async ({ du, au }) => {
         const { passages } = await api('GET', url(`/registre/${du}/${au}`));
         afficher(f.corps.querySelector('.defile'), passages.length ? html`<p class="note">${pluriel(passages.length, 'passage')} du ${dateCourte(du)} au ${dateCourte(au)}</p><table><thead><tr><th>Jour</th><th>Heure</th><th>Espace</th><th>Tâche</th><th>Relevé</th><th>Signé par</th></tr></thead><tbody>${passages.map((p) => html`<tr><td>${dateCourte(p.jour)}</td><td>${heure(p.le)}</td><td>${p.zone}</td><td>${p.nom}</td><td>${p.remarque}</td><td>${p.par}</td></tr>`)}</tbody></table>` : html`<p class="vide">Aucun passage signé sur cette période.</p>`);
+        // Sur papier, une ligne par tâche et par jour, avec toutes ses signatures : le registre reste court.
+        const lignes = [], jours = [...new Set(passages.map((p) => p.jour))];
+        for (const j of jours) {
+          lignes.push([dateFr(j, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })]);
+          const parTache = new Map();
+          for (const p of passages.filter((x) => x.jour === j).reverse()) { const c = `${p.zone}\n${p.nom}`; parTache.set(c, [...(parTache.get(c) ?? []), `${p.par} à ${heure(p.le)}${p.remarque ? ` (${p.remarque})` : ''}`]); }
+          for (const [c, s] of [...parTache].sort(([a], [b]) => a.localeCompare(b, 'fr'))) lignes.push([...c.split('\n'), s.join(', ')]);
+        }
+        pdf({ titre: 'Registre de nettoyage et de désinfection', creche: ctx.creche, detail: `Du ${dateCourte(du)} au ${dateCourte(au)}, ${pluriel(passages.length, 'passage signé', 'passages signés')}.`, nom: `registre-nettoyage-${du}-${au}`, colonnes: [['Espace', 95], ['Tâche', '*'], ['Signé par', '*']], lignes });
       },
     });
+    const pdf = zonePdf(f.corps.querySelector('.pdf'));
     f.corps.querySelector('form').requestSubmit();
   }
 }

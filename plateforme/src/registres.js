@@ -13,9 +13,11 @@ export function limiteReelle(p) { return p.limite_ouvert && p.limite_ouvert < p.
 export async function stock(methode, p, corps, db, creche, moi, gere) {
   const route = `${methode} ${p[0] ?? ''}`;
   if (route === 'GET ') {
-    const [s, m] = await Promise.all([
+    const [s, m, c] = await Promise.all([
       db.prepare('SELECT * FROM stock WHERE creche_id = ? AND quantite > 0').bind(creche).all(),
       db.prepare('SELECT produit, minimum FROM stock_seuils WHERE creche_id = ?').bind(creche).all(),
+      // Tout ce que la crèche a déjà reçu, même épuisé, avec les informations de la dernière réception.
+      db.prepare('SELECT produit, marque, fournisseur, type_date, emplacement, MAX(recu_le) AS recu_le FROM stock WHERE creche_id = ? GROUP BY LOWER(produit) ORDER BY MAX(recu_le) DESC LIMIT 500').bind(creche).all(),
     ]);
     const jour = aujourdhui();
     const produits = s.results.map(({ creche_id, ...x }) => ({ ...x, limite_reelle: limiteReelle(x), jours: Math.round((Date.parse(limiteReelle(x)) - Date.parse(jour)) / JOUR) }))
@@ -26,7 +28,7 @@ export async function stock(methode, p, corps, db, creche, moi, gere) {
       const reste = memes.filter((y) => y.jours >= 0).reduce((t, y) => t + y.quantite, 0);
       return { ...x, reste, manque: Math.max(0, x.minimum - reste) };
     });
-    return { jour, produits, seuils };
+    return { jour, produits, seuils, connus: c.results.map(({ recu_le, ...x }) => x).sort((a, b) => a.produit.localeCompare(b.produit, 'fr')) };
   }
   if (route === 'GET historique') {
     const { results } = await db.prepare(`SELECT x.quantite, x.motif, x.le, x.par, s.produit, s.marque, s.fournisseur, s.lot, s.type_date, s.limite, s.recu_le

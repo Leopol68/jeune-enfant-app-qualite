@@ -213,6 +213,8 @@ test('stocks : ordre par urgence, périmé jamais utilisable, ouverture, seuil',
   await refus(403, 'PUT', 'equipe/stock/seuil', { produit: 'yaourt nature', minimum: 10 }, A.equipe);
   await ok('PUT', 'equipe/stock/seuil', { produit: 'yaourt nature', minimum: 10 }, A.direction);
   assert.equal((await lire()).seuils[0].manque, 2);
+  assert.deepEqual((await lire()).connus.map((p) => p.produit), ['Yaourt nature'], 'un produit reçu plusieurs fois n’apparaît qu’une fois');
+  assert.deepEqual((await ok('GET', 'equipe/stock', undefined, B.equipe)).connus, [], 'une crèche ne voit pas les produits d’une autre');
   const h = (await ok('GET', 'equipe/stock/historique', undefined, A.direction)).sorties;
   assert.equal(h.length, 1); assert.equal(h[0].lot, 'perime'); assert.equal(h[0].par, 'Léa');
   for (const o of [{ limite: '2026-02-31' }, { limite: '' }, { quantite: 0 }, { produit: ' ' }, { emplacement: 'x' }]) await refus(400, 'POST', 'equipe/stock', { produits: [produit(o)] }, A.equipe);

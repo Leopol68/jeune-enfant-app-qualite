@@ -11,8 +11,8 @@ function prochaine(d) {
   const p = d.programme; if (!p) return null;
   const { parcours, semaine } = p, fait = (s) => d.avancement[`seance:${parcours.id}:${s.semaine}`];
   if (semaine < 1) return { texte: `« ${parcours.titre} » commence bientôt. En attendant, faites un tour du côté des quiz.`, lien: 'savoir.quiz', bouton: 'Voir les quiz' };
-  if (!d.autoeval.includes('debut') && semaine < parcours.semaines) return { texte: 'On commence par faire le point : quelques questions sur votre quotidien, sans bonne ni mauvaise réponse.', lien: 'autoeval.debut', bouton: 'Faire le point', duree: '3 minutes, anonyme' };
-  if (semaine >= parcours.semaines && !d.autoeval.includes('fin')) return { texte: 'Le parcours se termine. Regardons ensemble ce qui a bougé.', lien: 'autoeval.fin', bouton: 'Faire le point final', duree: '3 minutes, anonyme' };
+  if (!d.autoeval.includes('debut') && semaine < parcours.semaines) return { texte: 'On commence par faire le point : quelques questions sur votre quotidien, sans bonne ni mauvaise réponse.', lien: 'autoeval.debut', bouton: 'Faire le point : mon auto-évaluation', duree: '3 minutes, anonyme' };
+  if (semaine >= parcours.semaines && !d.autoeval.includes('fin')) return { texte: 'Le parcours se termine. Regardons ensemble ce qui a bougé.', lien: 'autoeval.fin', bouton: 'Faire le point final : mon auto-évaluation', duree: '3 minutes, anonyme' };
   const ouvertes = parcours.seances.filter((s) => s.semaine <= semaine), nouvelle = ouvertes.findLast((s) => !fait(s));
   if (nouvelle) return { texte: `${nouvelle.semaine === semaine ? 'Cette semaine' : `Séance de la semaine ${nouvelle.semaine}`} : ${nouvelle.titre.toLowerCase()}.`, lien: `seance.${nouvelle.semaine}`, bouton: 'Commencer la séance', duree: '10 minutes' };
   const geste = ouvertes.findLast((s) => fait(s)?.geste == null);
@@ -47,7 +47,7 @@ function chemin(d) {
   const etapes = Array.from({ length: parcours.semaines }, (_, i) => {
     const n = i + 1, s = parcours.seances.find((x) => x.semaine === n), a = s && d.avancement[`seance:${parcours.id}:${n}`], moment = n === 1 ? 'debut' : 'fin';
     if (s) return { n, titre: s.titre, fait: Boolean(a), detail: a ? (a.geste && a.geste !== 'non' ? 'Geste essayé' : 'Séance vue') : null, lien: `seance.${n}` };
-    const f = d.autoeval.includes(moment); return { n, titre: n === 1 ? 'Faire le point' : 'Mesurer le chemin', fait: f, detail: f ? 'Répondu' : null, lien: f ? null : `autoeval.${moment}` };
+    const f = d.autoeval.includes(moment); return { n, titre: n === 1 ? 'Faire le point : mon auto-évaluation' : 'Faire le point final : mon auto-évaluation', fait: f, detail: f ? 'Répondu' : null, lien: f ? null : `autoeval.${moment}` };
   });
   return html`<section class="bloc"><div class="entete"><h2>${parcours.titre}</h2><p>${semaine > parcours.semaines ? 'Parcours terminé' : `Semaine ${semaine} sur ${parcours.semaines}`}</p></div>
     <ol class="chemin">${etapes.map((e) => { const ouvert = e.n <= semaine && e.lien, c = html`<i>${e.fait ? ico('ok') : e.n}</i><span><b>${e.titre}</b><small>${e.detail ?? (e.n > semaine ? `Semaine ${e.n}` : e.n === semaine ? 'Cette semaine' : 'À rattraper')}</small></span>`;
@@ -95,7 +95,7 @@ export async function autoeval(appli, moment) {
   const d = await api('GET', 'equipe/accueil'), c = d.programme?.parcours.criteres;
   if (!c || !['debut', 'fin'].includes(moment) || d.autoeval.includes(moment)) return aller('accueil', { remplacer: true });
   const rep = {};
-  const montrer = (i) => etapes(appli, 'Faire le point', i, c.length, i < 0 ? '' : html`<p class="compteur">Question ${i + 1} sur ${c.length}</p><h1>${c[i].question}</h1>${c[i].repere ? html`<p class="consigne">${c[i].repere}</p>` : ''}
+  const montrer = (i) => etapes(appli, 'Faire le point : mon auto-évaluation', i, c.length, i < 0 ? '' : html`<p class="compteur">Question ${i + 1} sur ${c.length}</p><h1>${c[i].question}</h1>${c[i].repere ? html`<p class="consigne">${c[i].repere}</p>` : ''}
     <div class="niveaux">${NIVEAUX.map((t, k) => html`<button data-a="choisir" data-v="${k + 1}" aria-pressed="${rep[c[i].id] === k + 1}"><i>${Array.from({ length: k + 1 }, () => html`<b></b>`)}</i>${t}</button>`)}</div>
     <div class="pied">${i ? html`<button class="bouton doux" data-a="avant">Retour</button>` : ''}<p class="note">Vos réponses sont enregistrées sans votre nom.</p></div>`, {
     avant: () => montrer(i - 1),

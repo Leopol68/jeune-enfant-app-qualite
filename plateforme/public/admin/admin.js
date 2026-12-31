@@ -104,7 +104,7 @@ async function creche(page, id, onglet) {
     });
   }
   if (o === 'stocks' || o === 'hygiene') {
-    montrer(''); const ctx = { base, gere: true, mascotte: k.mascotte, lecture: false, signer: false };
+    montrer(''); const ctx = { base, creche: k.nom, gere: true, mascotte: k.mascotte, lecture: false, signer: false };
     return o === 'stocks' ? ecranStock(page.querySelector('#vue'), ctx) : ecranHygiene(page.querySelector('#vue'), ctx);
   }
   if (o === 'mascotte') {

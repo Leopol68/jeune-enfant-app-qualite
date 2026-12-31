@@ -165,3 +165,15 @@ dialog { border: 0; padding: 0; width: min(100vw, 660px); max-width: 100vw; max-
 @media print { .sous-menu, .creche-tete a, #page .bouton { display: none !important; } .cadre { display: block; } .totaux li, .bloc h3 { break-inside: avoid; break-after: auto; } .parts i, .legende i { print-color-adjust: exact; -webkit-print-color-adjust: exact; } body { background: #fff; } body:has(dialog[open]) #appli, .menu, .rond, dialog .bouton, dialog .recherche, dialog form, #message { display: none !important; } dialog, dialog[open] { position: static; display: block; width: 100%; max-height: none; overflow: visible; } .fen-corps { display: block; overflow: visible; } .defile { overflow: visible; } }
 @media (max-width: 600px) { .membres li > span { flex: 1 0 100%; } .membres .texte { margin-left: -4px; } }
 .radio input[type=checkbox] { width: 24px; height: 24px; min-height: 0; flex: none; margin: 0; }
+/* État des protocoles sur papier : les 26 lignes tiennent sur une page A4, deux au plus si l'appareil ajoute de grandes marges. */
+.papier { display: none; }
+@media print {
+  .papier { display: inline; }
+  body:has(.etat-protocoles) { font-size: 9.5pt; line-height: 1.25; padding: 0; }
+  body:has(.etat-protocoles) :is(#page, .cadre, main) { padding: 0; margin: 0; gap: 2mm; min-height: 0; max-width: none; }
+  body:has(.etat-protocoles) .creche-tete { gap: 3mm; margin: 0; } body:has(.etat-protocoles) .creche-tete .vignette { width: 11mm; height: 11mm; } body:has(.etat-protocoles) h1 { font-size: 15pt; }
+  .etat-protocoles { padding: 0; gap: 1.6mm; } .etat-protocoles h2 { font-size: 12pt; } .etat-protocoles h3 { font-size: 10.5pt; margin: 1mm 0 0; }
+  .etat-protocoles .conseil { padding: 2mm 3mm; margin: 0; } .etat-protocoles .conseil :is(p, ul) { margin: 0; } .etat-protocoles :is(.note, .legende, small) { font-size: 8.5pt; margin: 0; } .etat-protocoles .legende .carre { width: 3mm; height: 3mm; }
+  .etat-protocoles .totaux { display: block; } .etat-protocoles .totaux li { display: grid; grid-template-columns: 62% 1fr; gap: 3mm; align-items: center; min-height: 0; padding: .7mm 0; margin: 0; border-bottom: .2mm solid #ddd; }
+  .etat-protocoles .parts { height: 4.4mm; border-radius: 1mm; gap: .4mm; } .etat-protocoles .parts i { font-size: 8.5pt; line-height: 1; min-width: 5mm; }
+}

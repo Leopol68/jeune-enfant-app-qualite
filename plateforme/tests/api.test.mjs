@@ -16,7 +16,8 @@ let env, brut, A, B, admin;
 const appel = async (methode, chemin, corps, jeton, ip = '1.1.1.1') => traiter({ methode, chemin: '/api/' + chemin, corps, jeton, ip }, env);
 const ok = async (...a) => { const r = await appel(...a); assert.equal(r.statut, 200, `${a[0]} ${a[1]} : ${JSON.stringify(r.corps)}`); return r.corps; };
 const refus = async (statut, ...a) => { const r = await appel(...a); assert.equal(r.statut, statut, `${a[0]} ${a[1]} : ${JSON.stringify(r.corps)}`); return r.corps; };
-const entrer = async (code, ip) => (await appel('POST', 'entrer', { code }, '', ip)).jeton;
+const PIN = '2580';
+const entrer = async (code, ip) => { const { etape, chiffres } = (await appel('POST', 'entrer', { code }, '', ip)).corps; return (await appel('POST', 'entrer', { code, [etape === 'choisir' ? 'nouveau' : 'pin']: chiffres === 6 ? '258013' : PIN }, '', ip)).jeton; };
 const demain = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const produit = (o = {}) => ({ produit: 'Yaourt nature', marque: 'M', fournisseur: 'F', lot: 'L1', type_date: 'DLC', limite: demain(5), quantite: 4, emplacement: 'frigo', ...o });
 
@@ -111,6 +112,63 @@ test('codes : jamais stockés en clair, remplaçables, coupés avec l’accès',
   const j = await entrer(code); await ok('GET', 'equipe/accueil', undefined, j);
   await ok('DELETE', `admin/creches/${A.id}/membres/${A.membre}`, {}, admin);
   await refus(401, 'GET', 'equipe/accueil', undefined, j);
+});
+
+test('la directrice gère son équipe, et seulement elle', async () => {
+  const m = await ok('POST', 'direction/membres', { prenom: 'Zoé', creche_id: B.id }, A.direction), zoe = await entrer(m.code);
+  await ok('POST', 'equipe/hygiene/taches', { taches: [{ zone: 'Repas', nom: 'Tables', frequence: 'jour', fois: 2 }] }, A.direction);
+  await ok('POST', 'equipe/hygiene/passages', { tache: (await ok('GET', 'equipe/hygiene', undefined, zoe)).taches[0].id }, zoe);
+  await ok('POST', 'equipe/stock', { produits: [produit()] }, zoe);
+  assert.equal((await ok('GET', 'direction/membres', undefined, A.direction)).membres.length, 3);
+  assert.equal((await ok('GET', 'direction/membres', undefined, B.direction)).membres.length, 2);
+  await refus(400, 'POST', 'direction/membres', { prenom: 'Chef', role: 'direction' }, A.direction);
+  await refus(409, 'POST', 'direction/membres', { prenom: 'zoé' }, A.direction);
+  const nora = (await ok('GET', 'direction/membres', undefined, A.direction)).membres.find((x) => x.role === 'direction');
+  for (const [v, c] of [['POST', '/code'], ['POST', '/secret'], ['DELETE', '']]) {
+    await refus(403, v, `direction/membres/${nora.id}${c}`, {}, A.direction);
+    await refus(404, v, `direction/membres/${m.id}${c}`, {}, B.direction);
+    await refus(403, v, `direction/membres/${m.id}${c}`, {}, A.equipe);
+  }
+  await refus(403, 'GET', 'direction/membres', undefined, A.equipe);
+  await ok('DELETE', `direction/membres/${m.id}`, {}, A.direction);
+  await refus(401, 'GET', 'equipe/accueil', undefined, zoe); await refus(401, 'POST', 'entrer', { code: m.code }, '');
+  // le départ n'efface pas les registres
+  assert.equal((await ok('GET', `equipe/hygiene/registre/${demain(-2)}/${demain(2)}`, undefined, A.direction)).passages[0].par, 'Zoé');
+  assert.equal(brut.exec('SELECT recu_par FROM stock')[0].values[0][0], 'Zoé');
+});
+
+test('code secret : la directrice ne peut pas entrer à la place de quelqu’un', async () => {
+  const e = (c) => ['POST', 'entrer', c, ''], chemin = `direction/membres/${A.membre}`;
+  await ok('PUT', 'equipe/protocoles', { protocole: 'P01', statut: 'non_connu' }, A.equipe);
+  await ok('POST', 'equipe/questions', { texte: 'Privé' }, A.equipe);
+  const r = await appel(...e({ code: A.code })); assert.deepEqual([r.corps.etape, r.jeton], ['secret', undefined]);
+  const { code } = await ok('POST', `${chemin}/code`, {}, A.direction);
+  const n = await appel(...e({ code, nouveau: '4826' })); assert.equal(n.jeton, undefined, 'un nouveau code ne remplace pas le code secret');
+  for (let i = 0; i < 5; i++) await refus(401, ...e({ code, pin: '000' + i }));
+  await refus(429, ...e({ code, pin: PIN }));
+  assert.ok(!JSON.stringify(brut.exec('SELECT pin FROM comptes')).includes(PIN));
+  // repartir à zéro efface les réponses avant de rouvrir l'accès
+  const z = await ok('POST', `${chemin}/secret`, {}, A.direction);
+  for (const nouveau of ['1111', '1234', '12', 'abcd']) await refus(400, ...e({ code: z.code, nouveau }));
+  const j = await entrer(z.code);
+  assert.deepEqual((await ok('GET', 'equipe/protocoles', undefined, j)).statuts, {});
+  assert.deepEqual((await ok('GET', 'equipe/questions', undefined, j)).questions, []);
+  assert.equal((await ok('GET', `admin/creches/${A.id}/questions`, undefined, admin)).questions.length, 1);
+});
+
+test('tablette partagée, code de direction plus long, liste des accès à relire', async () => {
+  const dir = await ok('POST', `admin/creches/${A.id}/membres`, { prenom: 'Jo', role: 'direction' }, admin);
+  await refus(400, 'POST', 'entrer', { code: dir.code, nouveau: '2580' }, ''); await refus(400, 'POST', 'entrer', { code: dir.code, nouveau: '123456' }, '');
+  const { jeton } = await appel('POST', 'entrer', { code: A.code, pin: PIN, partage: true }, '');
+  const reste = () => brut.exec('SELECT expire FROM sessions WHERE partage = 1')[0].values[0][0] - Date.now();
+  assert.ok(reste() <= 30 * 60_000); assert.equal((await ok('GET', 'moi', undefined, jeton)).compte.partage, true);
+  brut.run('UPDATE sessions SET expire = ? WHERE partage = 1', [Date.now() + 60_000]); await ok('GET', 'equipe/accueil', undefined, jeton); assert.ok(reste() > 25 * 60_000, 'prolongée par l’usage');
+  brut.run('UPDATE sessions SET expire = ? WHERE partage = 1', [Date.now() - 1]); await refus(401, 'GET', 'equipe/accueil', undefined, jeton);
+  assert.equal((await ok('GET', 'equipe/accueil', undefined, A.direction)).revue, false);
+  brut.run('UPDATE creches SET cree = ?', [demain(-100)]);
+  assert.equal((await ok('GET', 'equipe/accueil', undefined, A.direction)).revue, true); assert.equal((await ok('GET', 'equipe/accueil', undefined, A.equipe)).revue, false);
+  await refus(403, 'POST', 'direction/revue', {}, A.equipe); await ok('POST', 'direction/revue', {}, A.direction);
+  assert.equal((await ok('GET', 'equipe/accueil', undefined, A.direction)).revue, false); assert.equal((await ok('GET', 'equipe/accueil', undefined, B.direction)).revue, true);
 });
 
 test('fin de location : l’accès se ferme, les données restent', async () => {

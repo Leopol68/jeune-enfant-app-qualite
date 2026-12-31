@@ -36,20 +36,71 @@ async function ouvrir() {
 }
 
 // ---------- Entrée ----------
+// L'appareil retient les prénoms déjà passés : ensuite, un prénom et un code secret suffisent. Le code personnel gardé ici n'ouvre rien seul.
+const memoire = {
+  lire() { try { const m = JSON.parse(localStorage.getItem('appareil')); return { partage: Boolean(m.partage), gens: Array.isArray(m.gens) ? m.gens : [] }; } catch { return { partage: false, gens: [] }; } },
+  garder(m) { try { localStorage.setItem('appareil', JSON.stringify(m)); } catch { /* navigation privée : on retapera le code */ } },
+  oublier(code) { const m = memoire.lire(); m.gens = m.gens.filter((g) => g.code !== code); memoire.garder(m); },
+};
+
 function entree() {
+  const { gens } = memoire.lire();
   afficher(appli, html`<main class="entree">
-    <div class="scene"><canvas></canvas></div>
-    <section class="carte-entree"><h1>Bonjour !</h1><p>Tapez le code personnel qu’Edith vous a remis.</p>
+    <div class="scene"><canvas></canvas></div><section class="carte-entree"></section></main>`, { taper: () => saisirCode(), gens: () => choisirPersonne(), qui: ({ code }) => presenter(code) });
+  if (gens.length) choisirPersonne(); else saisirCode();
+  mascotte3d(appli.querySelector('canvas'), CASTOR, { decor: true }).then((m) => { m?.progres(0.4); m?.jouer('saluer'); });
+}
+
+const carteEntree = (contenu, actions) => afficher(appli.querySelector('.carte-entree'), contenu, actions);
+function choisirPersonne() {
+  carteEntree(html`<h1>Qui êtes-vous ?</h1><div class="gens">${memoire.lire().gens.map((g) => html`<button class="bouton doux" data-a="qui" data-code="${g.code}">${g.prenom}</button>`)}</div>
+    <button class="discret" data-a="taper">Quelqu’un d’autre</button><a class="discret" href="#admin">Espace administrateur</a>`);
+}
+function saisirCode() {
+  carteEntree(html`<h1>Bonjour !</h1><p>Tapez le code personnel qu’on vous a remis.</p>
       <form data-f="entrer"><label for="code">Mon code</label>
         <input id="code" name="code" data-i="code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required>
         <button class="bouton grand">Entrer ${ico('suite')}</button></form>
-      <p class="note">Code perdu ? Demandez-en un nouveau à votre accompagnante.</p>
-      <a class="discret" href="#admin">Espace administrateur</a></section></main>`, {
+      <p class="note">Code perdu ? Demandez-en un nouveau à votre directrice.</p>
+      <a class="discret" href="#admin">Espace administrateur</a>`, {
     code: (c) => { const v = c.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); if (c.selectionStart === c.value.length) c.value = v.match(/.{1,4}/g)?.join('-') ?? ''; },
-    entrer: async ({ code }) => { await api('POST', 'entrer', { code }); aller('accueil', { remplacer: true }); await demarrer(); },
+    entrer: ({ code }) => presenter(code),
   });
-  mascotte3d(appli.querySelector('canvas'), CASTOR, { decor: true }).then((m) => { m?.progres(0.4); m?.jouer('saluer'); });
 }
+async function presenter(code) {
+  let r;
+  try { r = await api('POST', 'entrer', { code }); } catch (e) {
+    // Un code remplacé ou retiré ne doit plus être proposé sur cet appareil.
+    if (e.statut === 401 && memoire.lire().gens.some((g) => g.code === code)) { memoire.oublier(code); entree(); }
+    throw e;
+  }
+  codeSecret(code, r);
+}
+
+// Deuxième étape : le code secret, choisi à la première connexion.
+function codeSecret(code, { etape, prenom, chiffres }) {
+  const nouveau = etape === 'choisir', { partage, gens } = memoire.lire(), connu = gens.some((g) => g.code === code);
+  const champ = (id, t) => html`<label for="${id}">${t}</label><input id="${id}" name="${id}" class="code" type="password" inputmode="numeric" pattern="[0-9]{${chiffres}}" title="${chiffres} chiffres" maxlength="${chiffres}" autocomplete="off" required>`;
+  carteEntree(html`<h1>Bonjour ${prenom} !</h1><p>${nouveau ? `Choisissez un code secret à ${chiffres} chiffres. Il protège vos réponses et votre signature : ne le donnez à personne, même à votre directrice.` : `Tapez votre code secret à ${chiffres} chiffres.`}</p>
+    <form data-f="secret">${champ('pin', 'Mon code secret')}${nouveau ? champ('pin2', 'Encore une fois') : ''}
+      ${connu ? '' : html`<fieldset class="simple"><legend>Cet appareil</legend><label class="radio"><input type="radio" name="appareil" value="moi" ${partage ? '' : html`checked`}> C’est le mien</label><label class="radio"><input type="radio" name="appareil" value="creche" ${partage ? html`checked` : ''}> C’est celui de la crèche : il se verrouille après 10 minutes sans usage</label></fieldset>`}
+      <button class="bouton grand">${nouveau ? 'Garder ce code' : 'Entrer'}</button></form>
+    ${nouveau ? '' : html`<p class="note">Oublié ? Votre directrice peut vous faire repartir à zéro.</p>`}<button class="discret" data-a="${gens.length ? 'gens' : 'taper'}">Ce n’est pas moi</button>`, {
+    secret: async ({ pin, pin2, appareil }) => {
+      if (nouveau && pin !== pin2) throw new Error('Les deux codes sont différents.');
+      const commun = connu ? partage : appareil === 'creche';
+      await api('POST', 'entrer', { code, partage: commun, [nouveau ? 'nouveau' : 'pin']: pin });
+      memoire.garder({ partage: commun, gens: [...memoire.lire().gens.filter((g) => g.code !== code), { prenom, code }].sort((a, b) => a.prenom.localeCompare(b.prenom, 'fr')) });
+      aller('accueil', { remplacer: true }); await demarrer();
+    },
+  });
+  appli.querySelector('#pin').focus();
+}
+
+// Tablette de la crèche : la personne suivante ne doit pas signer sous le nom de la précédente.
+let dernierGeste = Date.now();
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { dernierGeste = Date.now(); }, true);
+setInterval(() => { if (etat.moi?.compte?.partage && Date.now() - dernierGeste > 10 * 60_000) { dernierGeste = Date.now(); sortir().catch(() => location.reload()); } }, 15_000);
 
 function connexionAdmin() {
   afficher(appli, html`<main class="entree admin"><section class="carte-entree"><h1>Espace administrateur</h1><p>Réservé à Edith et aux administrateurs de l’application.</p>
@@ -89,7 +140,7 @@ async function ouvrirEquipe(r, ici) {
   else if (actif === 'stocks') await ecranStock(page, { base: 'equipe', gere, lecture: true, mascotte: m });
   else if (actif === 'hygiene') await ecranHygiene(page, { base: 'equipe', gere, mascotte: m, signer: true });
   else if (actif === 'savoir') await savoir(page, r === 'quiz' ? 'quiz' : route()[1]);
-  else await equipe.direction(page);
+  else await equipe.direction(page, route()[1]);
 }
 
 export async function sortir() {

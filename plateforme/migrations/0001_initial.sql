@@ -7,6 +7,7 @@ CREATE TABLE creches (
   actif INTEGER NOT NULL DEFAULT 1,
   lectures_mois INTEGER NOT NULL DEFAULT 100, -- limite de lectures photo par l'IA
   fin TEXT,                        -- dernier jour de location (AAAA-MM-JJ) ou NULL
+  acces_revus TEXT,                -- dernière vérification de la liste des accès par la direction
   cree TEXT NOT NULL
 );
 
@@ -19,6 +20,7 @@ CREATE TABLE comptes (
   email TEXT UNIQUE,
   secret TEXT,                     -- admins : mot de passe dérivé (PBKDF2)
   code_empreinte TEXT UNIQUE,      -- équipes : empreinte du code personnel, jamais le code
+  pin TEXT,                        -- code secret à 4 chiffres choisi par la personne (PBKDF2), inconnu de la direction
   actif INTEGER NOT NULL DEFAULT 1,
   vu TEXT,
   cree TEXT NOT NULL,
@@ -29,7 +31,8 @@ CREATE INDEX comptes_creche ON comptes(creche_id);
 CREATE TABLE sessions (
   empreinte TEXT PRIMARY KEY,      -- empreinte du jeton : une fuite de la base ne donne pas accès
   compte_id TEXT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
-  expire INTEGER NOT NULL
+  expire INTEGER NOT NULL,
+  partage INTEGER NOT NULL DEFAULT 0 -- tablette de la crèche : session courte, prolongée par l'usage
 );
 CREATE INDEX sessions_compte ON sessions(compte_id);
 

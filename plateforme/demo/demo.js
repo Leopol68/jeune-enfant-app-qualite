@@ -23,7 +23,7 @@ async function remplir() {
   const parcours = contenus[0].parcours;
   const creche = async (nom, ville, mascotte, noms, debut, objectifs) => {
     const { id } = await adm('POST', 'creches', { nom, ville, mascotte }), acces = {};
-    for (const [prenom, r] of noms) acces[prenom] = (await appel('', 'POST', 'entrer', { code: (await adm('POST', `creches/${id}/membres`, { prenom, role: r })).code })).jeton;
+    for (const [prenom, r] of noms) acces[prenom] = (await appel('', 'POST', 'entrer', { nouveau: r === 'direction' ? '258013' : '2580', code: (await adm('POST', `creches/${id}/membres`, { prenom, role: r })).code })).jeton;
     await adm('PUT', `creches/${id}/programme`, { parcours: parcours.id, debut, objectifs }); return { id, acces };
   };
   const k = await creche('Les Ptits castors', 'Ville exemple', { espece: 'castor', nom: 'Gaston', couleur: '#9a5b34', accessoire: 'foulard', teinte: '#ec7f37' },

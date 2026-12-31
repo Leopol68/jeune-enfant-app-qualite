@@ -1,6 +1,7 @@
 // Espace d'Edith et des administrateurs. Ce fichier n'est servi qu'aux comptes administrateurs.
 import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, imprimer, jourLocal, mascotte3d, message, pluriel, route, vignette } from '../js/outils.js';
 import { NIVEAUX, vueSuivi } from '../js/suivi.js';
+import { ecranPersonnes } from '../js/personnes.js';
 import { vueProtocoles } from '../js/protocoles.js';
 import { ecranStock } from '../js/stock.js';
 import { ecranHygiene } from '../js/hygiene.js';
@@ -30,7 +31,7 @@ function aFaire(k) {
   const e = k.etat;
   if (k.terminee || !k.actif) return ['Location terminée', ''];
   if (k.questions) return [`${pluriel(k.questions, 'question')} de l’équipe`, 'questions'];
-  if (!k.membres) return ['Ajouter l’équipe', 'equipe'];
+  if (!k.membres) return ['Créer l’accès de la directrice', 'equipe'];
   if (!e) return ['Lancer un parcours', 'suivi'];
   if (e.observe < e.criteres && e.semaine <= 2) return [`Observation de départ : ${e.observe} sur ${e.criteres}`, 'observer'];
   if (e.semaine >= e.semaines && e.observeFin < e.criteres) return [`Observation de fin : ${e.observeFin} sur ${e.criteres}`, 'observer'];
@@ -93,19 +94,7 @@ async function creche(page, id, onglet) {
       noter: async ({ c3, v }, b) => { const n = obs[c3] === +v ? null : +v; await api('PUT', `${base}/observations`, { moment, critere: c3, niveau: n }); if (n) obs[c3] = n; else delete obs[c3]; b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b && n != null)); },
     });
   }
-  if (o === 'equipe') {
-    const roles = { equipe: 'Équipe', direction: 'Direction' };
-    return montrer(html`<section class="bloc"><h2>Ajouter des personnes</h2><form data-f="ajouter"><label for="pre">Prénoms, un par ligne</label><textarea id="pre" name="prenoms" rows="3" required placeholder="Léa&#10;Inès&#10;Sofia"></textarea>
-        <fieldset class="simple"><legend>Leur accès</legend><label class="radio"><input type="radio" name="role" value="equipe" checked> Équipe : parcours, quiz, stocks, nettoyage</label><label class="radio"><input type="radio" name="role" value="direction"> Direction : en plus, résultats d’équipe et réglages</label></fieldset><button class="bouton">Créer les codes</button></form></section>
-      <section class="bloc"><h2>${pluriel(d.membres.length, 'personne')}</h2><ul class="membres">${d.membres.map((x) => html`<li><span><b>${x.prenom}</b><small>${roles[x.role]}, ${x.connecte ? 'déjà venu·e' : 'pas encore connecté·e'}</small></span><button class="texte" data-a="code" data-id="${x.id}" data-n="${x.prenom}">Nouveau code</button><button class="texte" data-a="retirer" data-id="${x.id}" data-n="${x.prenom}">Retirer</button></li>`)}</ul></section>`, {
-      ajouter: async (f) => {
-        const noms = f.prenoms.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 40), codes = [];
-        try { for (const prenom of noms) codes.push([prenom, (await api('POST', `${base}/membres`, { prenom, role: f.role })).code]); } finally { if (codes.length) { await recharger(); montrerCodes(k, codes); } }
-      },
-      code: async ({ id: m, n }) => { if (await confirmer(`Nouveau code pour ${n} ?`, 'L’ancien code cesse de fonctionner et ses appareils sont déconnectés.', 'Créer un nouveau code')) montrerCodes(k, [[n, (await api('POST', `${base}/membres/${m}/code`)).code]]); },
-      retirer: async ({ id: m, n }) => { if (await confirmer(`Retirer ${n} ?`, 'Son accès est coupé aussitôt et son avancement personnel est effacé. Ses signatures restent dans les registres.', 'Retirer')) { await api('DELETE', `${base}/membres/${m}`); await recharger(); } },
-    });
-  }
+  if (o === 'equipe') { montrer(html`<div id="personnes"></div>`, {}); return ecranPersonnes(page.querySelector('#personnes'), { base, creche: k, admin: true }); }
   if (o === 'protocoles') return montrer(vueProtocoles(await api('GET', `${base}/protocoles`)));
   if (o === 'questions') {
     const { questions: l } = await api('GET', `${base}/questions`);
@@ -132,15 +121,6 @@ async function creche(page, id, onglet) {
     supprimer: async (f) => { await api('DELETE', base, f); message('Crèche supprimée.'); aller('creches'); },
   });
 }
-function montrerCodes(k, codes) {
-  const adresse = window.demoApi ? '' : location.host;
-  const f = fenetre(codes.length > 1 ? 'Les codes à remettre' : 'Le code à remettre', html`<p>Notez ou imprimez maintenant : pour la sécurité, ces codes ne seront plus affichés.</p><ul class="codes">${codes.map(([n, c]) => html`<li>${vignette(k.mascotte)}<span><b>${n}</b><strong>${c}</strong><small>${k.nom}${adresse ? `, sur ${adresse}` : ''}</small></span></li>`)}</ul>
-    <div class="actions"><button class="bouton" data-a="imprimer">${ico('imprimer')} Imprimer les cartes</button><button class="bouton doux" data-a="copier">Copier</button></div>`, {
-    imprimer, copier: async () => { try { await navigator.clipboard.writeText(codes.map(([n, c]) => `${n} : ${c}`).join('\n')); message('Copié.'); } catch { throw new Error('La copie est bloquée ici. Notez les codes ou imprimez-les.'); } },
-  });
-  return f;
-}
-
 // ---------- Contenus et accès ----------
 async function contenus(page) {
   const [{ contenus: l }, { fiches: toutes }] = await Promise.all([api('GET', 'admin/contenus'), api('GET', 'admin/fiches')]);

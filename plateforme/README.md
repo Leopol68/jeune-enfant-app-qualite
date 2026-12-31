@@ -4,9 +4,11 @@ Une seule adresse, trois rôles.
 
 | Rôle | Entrée | Voit |
 |---|---|---|
-| Administrateur (Edith, Léo-Paul) | e-mail et mot de passe | toutes les crèches, les contenus, les codes, l'outil d'audit |
-| Direction | code personnel | sa crèche, les résultats d'équipe, les réglages des stocks et du nettoyage |
-| Équipe | code personnel | sa crèche, son propre avancement |
+| Administrateur (Edith, Léo-Paul) | e-mail et mot de passe | toutes les crèches, les contenus, les accès de direction, l'outil d'audit |
+| Direction | code personnel et code secret | sa crèche, les arrivées et départs de son équipe, les résultats d'équipe, les réglages des stocks et du nettoyage |
+| Équipe | code personnel et code secret | sa crèche, son propre avancement |
+
+Edith crée la crèche et l'accès de la directrice. La directrice ajoute et retire ensuite son équipe. Le code personnel, remis par la directrice, ne suffit pas pour entrer : chaque personne choisit un code secret (4 chiffres, 6 pour la direction), bloqué une heure après 5 erreurs. Sur un appareil personnel, la session dure 30 jours pour l'équipe et 12 heures pour la direction. Sur la tablette de la crèche, elle se ferme après 10 minutes sans usage, et chacune revient en touchant son prénom. La directrice relit la liste des accès tous les trois mois. S'il est oublié, le réinitialiser efface les réponses personnelles, pour que la directrice ne puisse pas les lire. Limite connue : dans une très petite équipe, comparer les totaux avant et après un départ peut laisser deviner une réponse.
 
 La crèche d'une équipe vient de sa session, jamais de la requête : une équipe ne peut pas en demander une autre. Le code de l'espace d'administration et l'outil d'audit (`/admin/`, `/audits/`) ne sont servis qu'aux administrateurs.
 

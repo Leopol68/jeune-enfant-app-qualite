@@ -34,7 +34,7 @@ export async function api(methode, chemin, corps) {
     statut = rep.status; r = await rep.json().catch(() => ({}));
   }
   if (statut === 401 && !/^(entrer|connexion|initialiser)$/.test(chemin) && etat.moi?.compte) { etat.moi = null; aller('entree'); }
-  if (statut !== 200) throw new Error(r.erreur || 'Une erreur est survenue. Réessayez.');
+  if (statut !== 200) throw Object.assign(new Error(r.erreur || 'Une erreur est survenue. Réessayez.'), { statut });
   return r;
 }
 export const etat = { moi: null };

@@ -1,5 +1,6 @@
 // Espace équipe : accueil, séances, auto-évaluation, quiz, vue de la direction.
 import { afficher, aller, api, bulle, etat, html, ico, mascotte3d, message, pluriel } from './outils.js';
+import { ecranPersonnes } from './personnes.js';
 import { vueProtocoles } from './protocoles.js';
 import { NIVEAUX, vueSuivi } from './suivi.js';
 
@@ -34,6 +35,7 @@ export async function accueil(page, sortir) {
       <a class="etat-jour ${jeter ? 'urgent' : vite ? 'attention' : ''}" href="#stocks">${ico('stock')}<span><b>${jeter ? `${pluriel(jeter, 'produit')} à retirer` : vite ? `${pluriel(vite, 'produit')} à utiliser vite` : s.produits.length ? 'Stocks à jour' : 'Aucun produit enregistré'}</b><small>${jeter ? 'Date limite dépassée' : vite ? 'Dans les deux jours' : s.produits.length ? 'Rien d’urgent' : 'Ajoutez votre première livraison'}</small></span>${ico('suite')}</a>
       <a class="etat-jour" href="#hygiene">${ico('propre')}<span><b>${total ? (faits >= total ? 'Nettoyage du jour terminé' : `Nettoyage : ${faits} sur ${total}`) : 'Nettoyage à organiser'}</b><small>${total ? (faits >= total ? 'Merci à toute l’équipe' : `Encore ${pluriel(total - faits, 'passage')} aujourd’hui`) : 'La direction peut créer la liste'}</small></span>${ico('suite')}</a>
       <a class="etat-jour" href="#savoir.protocoles">${ico('audit')}<span><b>${dits < nbProt ? `Protocoles : ${dits} sur ${nbProt}` : inconnus ? `${pluriel(inconnus, 'protocole')} à découvrir` : 'Tous les protocoles connus'}</b><small>${dits < nbProt ? 'Dites ceux que vous connaissez' : inconnus ? 'Ceux que vous ne connaissez pas encore' : 'Merci d’avoir répondu'}</small></span>${ico('suite')}</a></div>
+    ${d.revue ? html`<p class="conseil"><b>Qui travaille encore ici ?</b> La liste des accès n’a pas été relue depuis trois mois. <a class="texte" href="#equipe.personnes">Relire la liste</a></p>` : ''}
     ${prog && prog.semaine >= 1 ? chemin(d) : ''}
     ${prog?.objectifs.length ? html`<section class="bloc"><h2>Ce que nous voulons ensemble</h2><ul class="objectifs">${prog.objectifs.map((o) => html`<li>${o}</li>`)}</ul></section>` : ''}
     <button class="discret mobile" data-a="sortir">${etat.moi.compte.prenom}, quitter mon espace</button>`, { geste: repondre, sortir });
@@ -129,7 +131,12 @@ export async function quiz(appli, id) {
   montrer(0);
 }
 
-export async function direction(page) {
+export async function direction(page, onglet) {
+  const o = onglet === 'personnes' ? 'personnes' : 'resultats';
+  afficher(page, html`<header class="titre"><h1>Mon équipe</h1></header>
+    <nav class="sous-menu" aria-label="Mon équipe">${[['resultats', 'Résultats'], ['personnes', 'Arrivées et départs']].map(([x, t]) => html`<a href="#equipe.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav><div id="vue"></div>`, {});
+  const vue = page.querySelector('#vue');
+  if (o === 'personnes') return ecranPersonnes(vue, { base: 'direction', creche: etat.moi.creche });
   const [s, pr] = await Promise.all([api('GET', 'direction'), api('GET', 'direction/protocoles')]);
-  afficher(page, html`<header class="titre"><h1>Mon équipe</h1><p>Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p></header>${vueSuivi(s, masc())}${vueProtocoles(pr)}`, {});
+  afficher(vue, html`<p class="note">Des résultats d’équipe uniquement. Personne ne voit les réponses ou les scores d’une personne, vous compris.</p>${vueSuivi(s, masc())}${vueProtocoles(pr)}`, {});
 }

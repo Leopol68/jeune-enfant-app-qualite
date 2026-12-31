@@ -6,10 +6,12 @@ import { GROUPES } from '../../web/js/protocoles.js'; // la même liste que dans
 import { hygiene, stock, verifierImages } from './registres.js';
 
 const JOUR = 86_400_000;
-const DUREE = { admin: 30 * JOUR, direction: 90 * JOUR, equipe: 90 * JOUR };
+const DUREE = { admin: 30 * JOUR, direction: JOUR / 2, equipe: 30 * JOUR };
+const PARTAGE = 30 * 60_000, REVUE = 90; // tablette partagée : minutes sans usage ; liste des accès : jours entre deux vérifications
+const CHIFFRES = { direction: 6, equipe: 4 }; // la direction crée des accès : son code secret est plus long
 const SEUIL_ANONYMAT = 3; // en dessous, une moyenne pourrait désigner quelqu'un
 const PROTOCOLES = GROUPES.flatMap((g) => g.protocoles.map((p) => p.id)), STATUTS = ['applique', 'connu', 'non_connu'];
-const ESSAIS_MAX = 10, FENETRE = 15 * 60_000;
+const ESSAIS_MAX = 10, FENETRE = 15 * 60_000, MEMBRES_MAX = 80;
 export const ESPECES = ['castor', 'ours', 'lapin', 'renard', 'panda'];
 export const ACCESSOIRES = ['aucun', 'foulard', 'casquette', 'noeud', 'chantier'];
 
@@ -37,33 +39,34 @@ export async function traiter(requete, env) {
 
 export async function lireSession(db, jeton) {
   if (!jeton) return null;
-  const c = await db.prepare(`SELECT c.id, c.role, c.prenom, c.email, c.creche_id, s.empreinte, k.nom AS creche_nom, k.actif AS creche_active, k.fin, k.mascotte
+  const c = await db.prepare(`SELECT c.id, c.role, c.prenom, c.email, c.creche_id, s.empreinte, s.expire, s.partage, k.nom AS creche_nom, k.actif AS creche_active, k.fin, k.mascotte
     FROM sessions s JOIN comptes c ON c.id = s.compte_id LEFT JOIN creches k ON k.id = c.creche_id
     WHERE s.empreinte = ? AND s.expire > ? AND c.actif = 1`).bind(await empreinte(jeton), Date.now()).first();
   if (!c) return null;
   if (c.role !== 'admin' && (!c.creche_active || (c.fin && c.fin < aujourdhui()))) return null;
+  if (c.partage && c.expire - Date.now() < PARTAGE * 0.8) await db.prepare('UPDATE sessions SET expire = ? WHERE empreinte = ?').bind(Date.now() + PARTAGE, c.empreinte).run();
   return c;
 }
 
-async function ouvrirSession(db, compte) {
+async function ouvrirSession(db, compte, partage = false) {
   const jeton = aleatoire();
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE expire < ?').bind(Date.now()),
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').bind(await empreinte(jeton), compte.id, Date.now() + DUREE[compte.role]),
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').bind(await empreinte(jeton), compte.id, Date.now() + (partage ? PARTAGE : DUREE[compte.role]), Number(partage)),
     db.prepare('UPDATE comptes SET vu = ? WHERE id = ?').bind(aujourdhui(), compte.id),
   ]);
-  return { jeton, duree: DUREE[compte.role] };
+  return { jeton, duree: partage ? JOUR / 2 : DUREE[compte.role] };
 }
 
 // Seuls les échecs comptent : toute une équipe peut se connecter depuis la même box.
-async function verifierEssais(db, cle) {
+async function verifierEssais(db, cle, max = ESSAIS_MAX, delai = 'un quart d’heure') {
   const e = await db.prepare('SELECT nombre, jusqua FROM essais WHERE cle = ?').bind(cle).first();
-  if (e && e.jusqua > Date.now() && e.nombre >= ESSAIS_MAX) refuser(429, 'Trop d’essais. Réessayez dans un quart d’heure.');
+  if (e && e.jusqua > Date.now() && e.nombre >= max) refuser(429, `Trop d’essais. Réessayez dans ${delai}.`);
 }
-async function noterEchec(db, cle) {
+async function noterEchec(db, cle, fenetre = FENETRE) {
   const t = Date.now();
   await db.prepare(`INSERT INTO essais VALUES (?1, 1, ?2) ON CONFLICT(cle) DO UPDATE SET
-    nombre = CASE WHEN jusqua < ?3 THEN 1 ELSE nombre + 1 END, jusqua = CASE WHEN jusqua < ?3 THEN ?2 ELSE jusqua END`).bind(cle, t + FENETRE, t).run();
+    nombre = CASE WHEN jusqua < ?3 THEN 1 ELSE nombre + 1 END, jusqua = CASE WHEN jusqua < ?3 THEN ?2 ELSE jusqua END`).bind(cle, t + fenetre, t).run();
 }
 
 async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, env) {
@@ -76,11 +79,25 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
     const cle = 'code:' + await empreinte(ip);
     await verifierEssais(db, cle);
     const code = normaliserCode(corps.code);
-    const c = code.length === 12 && await db.prepare(`SELECT c.id, c.role, k.actif AS ouverte, k.fin FROM comptes c JOIN creches k ON k.id = c.creche_id
+    const c = code.length === 12 && await db.prepare(`SELECT c.id, c.role, c.prenom, c.pin, k.actif AS ouverte, k.fin FROM comptes c JOIN creches k ON k.id = c.creche_id
       WHERE c.code_empreinte = ? AND c.actif = 1`).bind(await empreinte(code)).first();
-    if (!c) { await noterEchec(db, cle); refuser(401, 'Ce code ne fonctionne pas. Vérifiez-le ou demandez-en un nouveau.'); }
+    if (!c) { await noterEchec(db, cle); refuser(401, 'Ce code ne fonctionne pas. Vérifiez-le ou demandez-en un nouveau à votre directrice.'); }
     if (!c.ouverte || (c.fin && c.fin < aujourdhui())) refuser(403, 'L’accès de votre crèche est terminé. Contactez votre accompagnante.');
-    return { ...await ouvrirSession(db, c), corps: { ok: true } };
+    // Le code vient de la directrice : seul, il n'ouvre rien. Le code secret, choisi par la personne, protège ses réponses et sa signature.
+    const chiffres = CHIFFRES[c.role];
+    if (!c.pin) {
+      if (corps.nouveau == null) return { etape: 'choisir', prenom: c.prenom, chiffres };
+      if (!/^\d+$/.test(corps.nouveau) || String(corps.nouveau).length !== chiffres || /^(\d)\1+$|^1234/.test(corps.nouveau)) refuser(400, `Choisissez ${chiffres} chiffres moins faciles à deviner.`);
+      const r = await db.prepare('UPDATE comptes SET pin = ? WHERE id = ? AND pin IS NULL').bind(await hacherMotDePasse(corps.nouveau), c.id).run();
+      if (!r.meta.changes) refuser(409, 'Un code secret vient d’être choisi. Recommencez.');
+    } else {
+      if (corps.pin == null) return { etape: 'secret', prenom: c.prenom, chiffres };
+      const essais = 'pin:' + c.id;
+      await verifierEssais(db, essais, 5, 'une heure');
+      if (!await verifierMotDePasse(String(corps.pin).slice(0, 10), c.pin)) { await noterEchec(db, essais, 4 * FENETRE); refuser(401, 'Ce n’est pas votre code secret.'); }
+      await db.prepare('DELETE FROM essais WHERE cle = ?').bind(essais).run();
+    }
+    return { ...await ouvrirSession(db, c, corps.partage === true), corps: { ok: true } };
   }
   if (route === 'POST connexion') {
     const email = String(corps.email ?? '').trim().toLowerCase();
@@ -105,7 +122,7 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
   const moi = await lireSession(db, jeton);
   if (route === 'GET moi') {
     if (!moi) return { compte: null, vierge: !await db.prepare("SELECT 1 FROM comptes WHERE role = 'admin'").first() };
-    return { compte: { prenom: moi.prenom, role: moi.role, email: moi.email }, creche: moi.creche_id ? { nom: moi.creche_nom, mascotte: lire(moi.mascotte) } : null };
+    return { compte: { prenom: moi.prenom, role: moi.role, email: moi.email, partage: Boolean(moi.partage) }, creche: moi.creche_id ? { nom: moi.creche_nom, mascotte: lire(moi.mascotte) } : null };
   }
   if (!moi) refuser(401, 'Connectez-vous pour continuer.');
   if (route === 'POST sortir') {
@@ -124,12 +141,53 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
   }
   if (p[0] === 'direction') {
     if (moi.role !== 'direction') refuser(403, 'Espace réservé à la direction.');
+    if (p[1] === 'membres') return membres(methode, p.slice(2), corps, db, moi.creche_id, ['equipe']);
+    if (route === 'POST direction' && p[1] === 'revue') { await db.prepare('UPDATE creches SET acces_revus = ? WHERE id = ?').bind(aujourdhui(), moi.creche_id).run(); return { ok: true }; }
     if (methode === 'GET') return p[1] === 'protocoles' ? vueProtocoles(db, moi.creche_id) : suivi(db, moi.creche_id);
   }
   if (p[0] === 'admin') {
     if (moi.role !== 'admin') refuser(403, 'Espace réservé aux administrateurs.');
     return admin(methode, p.slice(1), corps, db, moi);
   }
+  introuvable();
+}
+
+// ---------- Personnes d'une crèche ----------
+const ilYa = (jours) => new Date(Date.now() - jours * JOUR).toISOString().slice(0, 10);
+async function revue(db, creche) {
+  const k = await db.prepare('SELECT acces_revus, cree FROM creches WHERE id = ?').bind(creche).first();
+  return { le: k.acces_revus, a_faire: (k.acces_revus ?? k.cree).slice(0, 10) <= ilYa(REVUE) };
+}
+// roles : les accès que l'appelant a le droit de créer et de modifier. La direction ne touche qu'aux accès « équipe ».
+async function membres(methode, p, corps, db, creche, roles) {
+  if (methode === 'GET' && !p[0]) {
+    const { results } = await db.prepare('SELECT id, prenom, role, pin IS NOT NULL AS connecte, COALESCE(vu, substr(cree, 1, 10)) <= ? AS dormant FROM comptes WHERE creche_id = ? ORDER BY role, prenom').bind(ilYa(REVUE), creche).all();
+    return { membres: results.map((m) => ({ ...m, connecte: Boolean(m.connecte), dormant: Boolean(m.dormant) })), revue: await revue(db, creche) };
+  }
+  if (methode === 'POST' && !p[0]) {
+    const prenom = texte(corps.prenom, 40, 'Prénom'), role = parmi(corps.role ?? 'equipe', roles, 'Rôle');
+    const { results } = await db.prepare('SELECT prenom FROM comptes WHERE creche_id = ?').bind(creche).all(), simple = (x) => x.toLocaleLowerCase('fr');
+    // Deux signatures identiques rendraient les registres illisibles.
+    if (results.some((m) => simple(m.prenom) === simple(prenom))) refuser(409, `${prenom} existe déjà dans l’équipe. Ajoutez l’initiale du nom.`);
+    if (results.length >= MEMBRES_MAX) refuser(409, 'Cette crèche a atteint le nombre maximum d’accès.');
+    const id = uid(), code = nouveauCode();
+    await db.prepare('INSERT INTO comptes (id, role, creche_id, prenom, code_empreinte, cree) VALUES (?, ?, ?, ?, ?, ?)').bind(id, role, creche, prenom, await empreinte(normaliserCode(code)), maintenant()).run();
+    return { id, code };
+  }
+  const m = p[0] && await db.prepare('SELECT id, role FROM comptes WHERE id = ? AND creche_id = ?').bind(p[0], creche).first();
+  if (!m) introuvable();
+  if (!roles.includes(m.role)) refuser(403, 'Les accès de direction sont gérés par Edith.');
+  if (methode === 'POST' && ['code', 'secret'].includes(p[1])) {
+    const code = nouveauCode(), faire = (sql, ...v) => db.prepare(sql).bind(...v);
+    // Un nouveau code coupe aussitôt l'ancien et les appareils déjà connectés.
+    const actions = [faire('UPDATE comptes SET code_empreinte = ? WHERE id = ?', await empreinte(normaliserCode(code)), m.id), faire('DELETE FROM sessions WHERE compte_id = ?', m.id)];
+    // Effacer le code secret efface aussi ce qu'il protégeait : sinon la direction pourrait entrer à la place de la personne.
+    if (p[1] === 'secret') actions.push(faire('UPDATE comptes SET pin = NULL WHERE id = ?', m.id), faire('DELETE FROM avancement WHERE compte_id = ?', m.id), faire('DELETE FROM protocoles WHERE compte_id = ?', m.id),
+      faire('UPDATE questions SET compte_id = NULL WHERE compte_id = ?', m.id), faire('DELETE FROM essais WHERE cle = ?', 'pin:' + m.id));
+    await db.batch(actions);
+    return { code };
+  }
+  if (methode === 'DELETE' && !p[1]) { await db.prepare('DELETE FROM comptes WHERE id = ?').bind(m.id).run(); return { ok: true }; }
   introuvable();
 }
 
@@ -158,6 +216,7 @@ async function equipe(methode, p, corps, db, moi) {
       autoeval: faites.results.filter((f) => f.parcours_id === prog?.parcours_id).map((f) => f.moment),
       collectif: parcours ? await collectif(db, moi.creche_id, parcours) : null,
       quiz: quiz.results,
+      revue: moi.role === 'direction' && (await revue(db, moi.creche_id)).a_faire,
     };
   }
   if (route === 'GET protocoles') {
@@ -325,10 +384,10 @@ async function admin(methode, p, corps, db, moi) {
     const k = await db.prepare('SELECT * FROM creches WHERE id = ?').bind(p[1]).first() ?? introuvable();
     if (p[2] === 'stock') return stock(methode, p.slice(3), corps, db, k.id, moi, true);
     if (p[2] === 'hygiene') return hygiene(methode, p.slice(3), corps, db, k.id, moi, true);
+    if (p[2] === 'membres') return membres(methode, p.slice(3), corps, db, k.id, ['equipe', 'direction']);
     const sous = `${methode} ${p[2] ?? ''}`;
     if (sous === 'GET ') {
-      const membres = await db.prepare('SELECT id, prenom, role, vu IS NOT NULL AS connecte FROM comptes WHERE creche_id = ? ORDER BY role, prenom').bind(k.id).all();
-      return { creche: { ...vueCreche(k), lectures: await lecturesDuMois(db, k.id) }, membres: membres.results.map((m) => ({ ...m, connecte: Boolean(m.connecte) })), suivi: await suivi(db, k.id) };
+      return { creche: { ...vueCreche(k), lectures: await lecturesDuMois(db, k.id) }, suivi: await suivi(db, k.id) };
     }
     if (sous === 'PATCH ') {
       await db.prepare('UPDATE creches SET nom = ?, ville = ?, mascotte = ?, actif = ?, fin = ?, lectures_mois = ? WHERE id = ?').bind(
@@ -344,25 +403,6 @@ async function admin(methode, p, corps, db, moi) {
       if (corps.confirmation !== k.nom) refuser(400, 'Recopiez le nom de la crèche pour confirmer.');
       await db.prepare('DELETE FROM creches WHERE id = ?').bind(k.id).run();
       return { ok: true };
-    }
-    if (sous === 'POST membres' && !p[3]) {
-      const id = uid(), code = nouveauCode();
-      await db.prepare('INSERT INTO comptes (id, role, creche_id, prenom, code_empreinte, cree) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, parmi(corps.role ?? 'equipe', ['equipe', 'direction'], 'Rôle'), k.id, texte(corps.prenom, 40, 'Prénom'), await empreinte(normaliserCode(code)), maintenant()).run();
-      return { id, code };
-    }
-    if (p[2] === 'membres' && p[3]) {
-      const m = await db.prepare('SELECT * FROM comptes WHERE id = ? AND creche_id = ?').bind(p[3], k.id).first() ?? introuvable();
-      if (methode === 'POST' && p[4] === 'code') {
-        const code = nouveauCode();
-        // Un nouveau code coupe aussitôt l'ancien et les appareils déjà connectés.
-        await db.batch([
-          db.prepare('UPDATE comptes SET code_empreinte = ? WHERE id = ?').bind(await empreinte(normaliserCode(code)), m.id),
-          db.prepare('DELETE FROM sessions WHERE compte_id = ?').bind(m.id),
-        ]);
-        return { code };
-      }
-      if (methode === 'DELETE') { await db.prepare('DELETE FROM comptes WHERE id = ?').bind(m.id).run(); return { ok: true }; }
     }
     if (sous === 'GET protocoles') return vueProtocoles(db, k.id);
     if (sous === 'GET questions') return { questions: (await db.prepare('SELECT id, prenom, texte, le, reponse, repondu_le FROM questions WHERE creche_id = ? ORDER BY reponse IS NOT NULL, le DESC LIMIT 200').bind(k.id).all()).results };

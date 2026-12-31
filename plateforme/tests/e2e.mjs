@@ -27,7 +27,8 @@ try {
   await photo(a, 'admin-contenus');
   await a.click('text=Mes crèches'); await a.click('text=Nouvelle crèche'); await a.fill('#nom', 'Les Ptits castors'); await a.click('button:has-text("Casquette")'); await a.click('button:has-text("Foulard")'); await photo(a, 'admin-nouvelle');
   await a.click('text=Créer la crèche'); await a.waitForSelector('text=Ajouter des personnes');
-  const codes = async (noms, dir) => { await a.fill('#pre', noms); if (dir) await a.check('input[value=direction]'); await a.click('text=Créer les codes'); await a.waitForSelector('.codes li'); const c = await a.$$eval('.codes strong', (l) => l.map((x) => x.textContent)); if (!dir) await photo(a, 'admin-codes'); await a.click('[aria-label=Fermer]'); return c; };
+  const codes = async (noms, dir) => { await a.fill('#pre', noms); await a.check(`input[value=${dir ? 'direction' : 'equipe'}]`); await a.click('text=Créer les codes'); await a.waitForSelector('.codes li'); const c = await a.$$eval('.codes strong', (l) => l.map((x) => x.textContent)); if (!dir) await photo(a, 'admin-codes'); await a.click('[aria-label=Fermer]'); return c; };
+  const secret = async (p, prenom, nouveau, pin = '2580', commun) => { await p.waitForSelector(`h1:has-text("Bonjour ${prenom}")`); await p.fill('#pin', pin); if (nouveau) await p.fill('#pin2', pin); if (commun) await p.check('[value=creche]'); await p.click('.carte-entree .bouton'); };
   const [cLea] = await codes('Léa\nInès'); const [cNora] = await codes('Nora', true);
   await a.click('.sous-menu >> text=Suivi'); await a.fill('#deb', new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10)); await a.fill('[name=o0]', 'Un adulte assis à chaque table'); await a.click('text=Lancer le parcours'); await a.waitForSelector('text=Séance par séance');
   await a.click('.sous-menu >> text=Observer'); await a.click('.observer li:first-child button:has-text("Parfois")'); await a.waitForSelector('.observer [aria-pressed=true]'); await photo(a, 'admin-observer');
@@ -36,7 +37,7 @@ try {
   assert.equal(await a.evaluate(() => getComputedStyle(document.body).fontFamily.includes('Nunito')), true);
 
   // ----- Direction : tâches -----
-  const d = await ouvrir(IPAD); await d.goto(URL_); await d.fill('#code', cNora); await d.click('button:has-text("Entrer")'); await d.waitForSelector('text=Bonjour Nora');
+  const d = await ouvrir(IPAD); await d.goto(URL_); await d.fill('#code', cNora); await d.click('button:has-text("Entrer")'); await secret(d, 'Nora', true, '258013'); await d.waitForSelector('.hero');
   await d.click('.menu >> text=Nettoyage'); await d.click('text=Partir du modèle'); await d.waitForSelector('text=Plan de change');
   await d.click('text=Régler les tâches'); await photo(d, 'direction-reglage'); await d.click('[aria-label=Fermer]');
 
@@ -44,7 +45,7 @@ try {
   const e = await ouvrir(TEL); await e.goto(URL_); await e.waitForTimeout(1500); await photo(e, 'entree');
   await e.fill('#code', 'AAAA-AAAA-AAAA'); await e.click('button:has-text("Entrer")'); await e.waitForSelector('#message.erreur');
   await e.fill('#code', ''); await e.locator('#code').pressSequentially(cLea.replace(/-/g, '').toLowerCase()); assert.equal(await e.inputValue('#code'), cLea);
-  await e.click('button:has-text("Entrer")'); await e.waitForSelector('text=Bonjour Léa'); await e.waitForTimeout(2000); await photo(e, 'equipe-accueil');
+  await e.click('button:has-text("Entrer")'); await e.waitForSelector('#pin2'); await photo(e, 'code-secret'); await secret(e, 'Léa', true); await e.waitForSelector('.hero'); await e.waitForTimeout(2000); await photo(e, 'equipe-accueil');
   for (const f of ['/admin/admin.js', '/audits/']) assert.equal(await e.evaluate((u) => fetch(u, { headers: { Accept: '*/*' } }).then((r) => r.status), f), 403);
   assert.equal(await e.evaluate(() => document.cookie), '', 'le cookie de session est illisible depuis la page');
   await e.click('.hero .bouton'); await photo(e, 'autoeval');
@@ -73,10 +74,15 @@ try {
   await a.goto(URL_ + '/#creches'); await a.waitForSelector('text=1 question de l’équipe'); await photo(a, 'admin-creches'); await a.click('text=1 question de l’équipe'); await a.fill('textarea', 'On regarde ça ensemble mardi.'); await a.click('text=Répondre à Léa'); await a.waitForSelector('.reponse');
   for (const o of ['Suivi', 'Protocoles', 'Stocks', 'Nettoyage', 'Réglages']) { await a.click(`.sous-menu >> text=${o}`); await a.waitForTimeout(500); await photo(a, 'admin-' + o.toLowerCase()); }
   await a.click('.sous-menu >> text=Mascotte'); await a.click('text=Panda'); await a.waitForTimeout(1500); await photo(a, 'admin-mascotte'); await a.click('text=Renard'); await a.click('text=Enregistrer la mascotte'); await a.waitForSelector('text=Mascotte enregistrée');
-  await d.reload(); await d.click('.menu >> text=Équipe'); await d.waitForSelector('text=pour rester anonymes'); await photo(d, 'direction-equipe'); await d.click('.menu >> text=Accueil'); await d.waitForSelector('text=Bonjour'); await d.waitForTimeout(2000); await photo(d, 'direction-accueil');
+  await d.reload(); await d.click('.menu >> text=Équipe'); await d.click('.sous-menu >> text=Arrivées et départs'); await d.fill('#pre', 'Zoé'); await d.click('text=Créer les codes'); const cZoe = await d.locator('.codes strong').textContent(); await photo(d, 'direction-code'); await d.click('[aria-label=Fermer]');
+  const z = await ouvrir(TEL); await z.goto(URL_); await z.fill('#code', cZoe); await z.click('button:has-text("Entrer")'); await secret(z, 'Zoé', true, '2580', true); await z.waitForSelector('.hero');
+  await z.click('text=Zoé, quitter mon espace'); await z.waitForSelector('text=Qui êtes-vous'); await photo(z, 'qui'); await z.click('.gens >> text=Zoé'); await secret(z, 'Zoé'); await z.waitForSelector('.hero');
+  const zoe = d.locator('.membres li', { hasText: 'Zoé' }); await photo(d, 'direction-personnes'); await zoe.locator('text=Code perdu').click(); await photo(d, 'direction-aide'); await d.click('[aria-label=Fermer]');
+  await zoe.locator('text=Départ').click(); await d.click('text="Retirer son accès"'); await d.waitForSelector('text=L’accès de Zoé est coupé'); assert.equal(await zoe.count(), 0); await z.reload(); await z.click('.gens >> text=Zoé'); await z.waitForSelector('#code'); await z.context().close();
+  await d.click('.sous-menu >> text=Résultats'); await d.waitForSelector('text=pour rester anonymes'); await photo(d, 'direction-equipe'); await d.click('.menu >> text=Accueil'); await d.waitForSelector('text=Bonjour'); await d.waitForTimeout(2000); await photo(d, 'direction-accueil');
   await d.context().close(); // la 3D sans carte graphique est lente : pas trop de pages à la fois
   // fin de location : l'équipe est coupée aussitôt
-  await a.click('.sous-menu >> text=Réglages'); await a.fill('#fin', j(-2)); await a.click('text="Enregistrer"'); await a.waitForSelector('text=Enregistré.'); await e.reload(); await e.waitForSelector('#code');
+  await a.click('.sous-menu >> text=Réglages'); await a.fill('#fin', j(-2)); await a.click('text="Enregistrer"'); await a.waitForSelector('text=Enregistré.'); await e.reload(); await e.waitForSelector('text=Qui êtes-vous');
   await a.click('.menu .sortie'); await a.waitForSelector('#code'); await a.goto(URL_ + '/#creches'); await a.waitForSelector('#code');
   assert.deepEqual(erreurs, []); console.log('Parcours complet : OK');
 } catch (x) { for (const [i, c] of nav.contexts().entries()) await c.pages()[0]?.screenshot({ path: `${SORTIE}echec-${i}.png` }); console.log(erreurs); throw x; } finally { await nav.close(); }

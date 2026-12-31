@@ -20,6 +20,10 @@ CREATE TABLE comptes (
   email TEXT UNIQUE,
   secret TEXT,                     -- admins : mot de passe dérivé (PBKDF2)
   code_empreinte TEXT UNIQUE,      -- équipes : empreinte du code personnel, jamais le code
+  totp TEXT,                       -- admins : clé de l'application de codes temporaires (doit rester lisible par le serveur)
+  totp_actif INTEGER NOT NULL DEFAULT 0,
+  totp_pas INTEGER NOT NULL DEFAULT 0, -- dernier code accepté : un code ne sert qu'une fois
+  secours TEXT,                    -- JSON : empreintes des codes de secours restants
   pin TEXT,                        -- code secret à 4 chiffres choisi par la personne (PBKDF2), inconnu de la direction
   actif INTEGER NOT NULL DEFAULT 1,
   vu TEXT,

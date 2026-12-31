@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { codeTemporaire } from '../src/securite.js';
 import { parcours, quiz } from './exemple.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const URL_ = process.env.ADRESSE || 'http://localhost:8787', SORTIE = new URL('./out/', import.meta.url).pathname; mkdirSync(SORTIE, { recursive: true });
@@ -18,7 +19,7 @@ try {
   // ----- Administratrice -----
   const a = await ouvrir(IPAD);
   await a.goto(URL_ + '/#installer');
-  await a.fill('#cle', 'cle-de-test-locale'); await a.fill('#prenom', 'Edith'); await a.fill('#email', 'edith@exemple.fr'); await a.fill('#mdp', 'mot de passe de test'); await a.click('text=Créer le compte');
+  await a.fill('#cle', 'cle-de-test-locale'); await a.fill('#prenom', 'Edith'); await a.fill('#email', 'edith@exemple.fr'); await a.fill('#mdp', 'mot de passe de test'); await a.click('text=Créer le compte'); await a.waitForSelector('.qr svg'); await photo(a, 'double'); await a.click('summary'); await a.fill('#otp', await codeTemporaire((await a.textContent('.cle')).replace(/ /g, ''))); await a.click('text="Activer"'); await a.waitForSelector('.secours li:nth-child(8)'); const secours = await a.textContent('.secours li'); await photo(a, 'secours'); await a.check('[type=checkbox]'); await a.click('text=Ouvrir mon espace');
   await a.waitForSelector('text=Bienvenue dans votre espace');
   await a.click('text=Contenus');
   await a.setInputFiles('[data-c=importer]', fichier('p.json', contenu)); await a.waitForSelector(`text=${contenu.parcours.titre}`);
@@ -84,5 +85,6 @@ try {
   // fin de location : l'équipe est coupée aussitôt
   await a.click('.sous-menu >> text=Réglages'); await a.fill('#fin', j(-2)); await a.click('text="Enregistrer"'); await a.waitForSelector('text=Enregistré.'); await e.reload(); await e.waitForSelector('text=Qui êtes-vous');
   await a.click('.menu .sortie'); await a.waitForSelector('#code'); await a.goto(URL_ + '/#creches'); await a.waitForSelector('#code');
+  await a.click('text=Espace administrateur'); await a.fill('#email', 'edith@exemple.fr'); await a.fill('#mdp', 'mot de passe de test'); await a.click('text=Se connecter'); await photo(a, 'code-temporaire'); await a.fill('#otp', secours); await a.click('text="Entrer"'); await a.click('.menu >> text=Accès'); await a.waitForSelector('text=Il vous reste 7 codes'); await photo(a, 'admin-acces');
   assert.deepEqual(erreurs, []); console.log('Parcours complet : OK');
 } catch (x) { for (const [i, c] of nav.contexts().entries()) await c.pages()[0]?.screenshot({ path: `${SORTIE}echec-${i}.png` }); console.log(erreurs); throw x; } finally { await nav.close(); }

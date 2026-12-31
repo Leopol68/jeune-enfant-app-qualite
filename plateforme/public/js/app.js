@@ -1,5 +1,5 @@
 // Démarrage : qui est connecté, quel espace afficher.
-import { afficher, aller, api, ecouterRoutes, etat, html, ico, mascotte3d, message, nettoyer, route, vignette } from './outils.js';
+import { afficher, aller, api, ecouterRoutes, etat, html, ico, imprimer, mascotte3d, message, nettoyer, route, vignette } from './outils.js';
 import * as equipe from './equipe.js';
 import { savoir } from './savoir.js';
 import { ecranStock } from './stock.js';
@@ -109,8 +109,28 @@ function connexionAdmin() {
       <button class="bouton grand">Se connecter</button></form>
     ${etat.moi?.vierge ? html`<a class="discret" href="#installer">Première installation</a>` : ''}
     <a class="discret" href="#entree">J’ai un code d’équipe</a></section></main>`, {
-    connexion: async (d) => { await api('POST', 'connexion', d); aller('creches', { remplacer: true }); await demarrer(); },
+    connexion: async (d) => doubleVerif(d, await api('POST', 'connexion', d)),
   });
+}
+
+// Un code temporaire, affiché par le téléphone, s'ajoute au mot de passe.
+async function doubleVerif({ email, motdepasse }, { etape, cle, lien }) {
+  const activer = etape === 'activer', entrer = async () => { aller('creches', { remplacer: true }); await demarrer(); };
+  carteEntree(html`<h1>${activer ? 'Protéger votre compte' : 'Code temporaire'}</h1>
+    ${activer ? html`<p>Votre compte ouvre toutes les crèches. Votre téléphone affichera un code à taper après le mot de passe.</p>
+      <ol class="demarche"><li>Avec l’appareil photo du téléphone, visez ce carré, puis ajoutez le code à l’application Mots de passe (iPhone) ou Google Authenticator.<div class="qr"></div>
+        <details><summary>Je n’arrive pas à viser le carré</summary><p><a class="texte" href="${lien}">Ajouter sur cet appareil</a>, ou recopiez cette clé dans l’application :</p><p class="cle">${cle.match(/.{4}/g).join(' ')}</p></details></li><li>Tapez les 6 chiffres affichés.</li></ol>`
+      : html`<p>Tapez les 6 chiffres affichés par l’application de votre téléphone.</p>`}
+    <form data-f="double"><label for="otp">Code à 6 chiffres</label><input id="otp" name="code" class="code" inputmode="${activer ? 'numeric' : 'text'}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required><button class="bouton grand">${activer ? 'Activer' : 'Entrer'}</button></form>
+    ${activer ? '' : html`<p class="note">Pas votre téléphone ? Tapez ici un code de secours. Chacun sert une seule fois.</p>`}`, {
+    double: async ({ code }) => { const r = await api('POST', 'connexion', { email, motdepasse, code }); if (r.secours) codesSecours(r.secours, entrer); else await entrer(); },
+  });
+  if (activer) { const { default: qr } = await import('../gen/qr.js'); const z = appli.querySelector('.qr'); if (z) z.innerHTML = qr(lien); } else appli.querySelector('#otp').focus();
+}
+function codesSecours(codes, entrer) {
+  carteEntree(html`<h1>Vos codes de secours</h1><p>Si vous perdez votre téléphone, un de ces codes le remplace. Chacun sert une seule fois. Imprimez-les et rangez-les loin de l’iPad : ils ne seront plus affichés.</p>
+    <ul class="secours">${codes.map((c) => html`<li>${c}</li>`)}</ul><button class="bouton doux" data-a="imprimer">${ico('imprimer')} Imprimer</button>
+    <form data-f="fini"><label class="radio"><input type="checkbox" required> J’ai rangé mes codes en lieu sûr</label><button class="bouton grand">Ouvrir mon espace</button></form>`, { imprimer, fini: entrer });
 }
 
 function installer() {
@@ -119,7 +139,7 @@ function installer() {
       <label for="prenom">Prénom</label><input id="prenom" name="prenom" required maxlength="40"><label for="email">Adresse e-mail</label><input id="email" name="email" type="email" autocomplete="username" required>
       <label for="mdp">Mot de passe, 12 caractères minimum</label><input id="mdp" name="motdepasse" type="password" autocomplete="new-password" minlength="12" required>
       <button class="bouton grand">Créer le compte</button></form></section></main>`, {
-    installer: async (d) => { await api('POST', 'initialiser', d); aller('creches', { remplacer: true }); await demarrer(); },
+    installer: async (d) => doubleVerif(d, await api('POST', 'initialiser', d)),
   });
 }
 

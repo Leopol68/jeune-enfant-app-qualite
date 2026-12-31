@@ -4,7 +4,7 @@ Une seule adresse, trois rôles.
 
 | Rôle | Entrée | Voit |
 |---|---|---|
-| Administrateur (Edith, Léo-Paul) | e-mail et mot de passe | toutes les crèches, les contenus, les accès de direction, l'outil d'audit |
+| Administrateur (Edith, Léo-Paul) | e-mail, mot de passe et code temporaire du téléphone | toutes les crèches, les contenus, les accès de direction, l'outil d'audit |
 | Direction | code personnel et code secret | sa crèche, les arrivées et départs de son équipe, les résultats d'équipe, les réglages des stocks et du nettoyage |
 | Équipe | code personnel et code secret | sa crèche, son propre avancement |
 
@@ -41,6 +41,12 @@ npm run e2e            # parcours complet, base locale vide et `npm run dev` lan
 4. `npx wrangler secret put CLE_INSTALLATION` : une longue phrase au hasard
 5. `npm run deploy`, ouvrir l'adresse affichée suivie de `/#installer`, créer le premier compte.
 6. Dans l'espace d'Edith : Contenus, importer les parcours et les quiz. Ils ne sont pas dans ce dépôt public.
+
+Téléphone perdu : un des 8 codes de secours remplace le code temporaire, une fois chacun. À défaut, un autre administrateur débloque le compte dans Accès. Sinon, la personne qui gère l'hébergement lance la commande suivante, et le téléphone se réenregistre à la connexion suivante :
+
+```bash
+npx wrangler d1 execute DB --remote --command "UPDATE comptes SET totp = NULL, totp_actif = 0, totp_pas = 0, secours = NULL WHERE email = 'adresse'"
+```
 
 Facultatif, lecture photo des étiquettes : `npx wrangler secret put ANTHROPIC_API_KEY`. Facturée à l'usage. Limites : 10 lectures par personne et par jour, 100 par crèche et par mois (réglable par crèche). Les photos ne sont pas enregistrées par l'appli. Le modèle utilisé demande une conservation des données de 30 jours chez Anthropic.
 

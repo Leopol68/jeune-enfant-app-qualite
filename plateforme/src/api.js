@@ -1,6 +1,6 @@
 // API de la plateforme. Ne dépend que d'une base au format D1 : le même code sert en ligne, en test et dans la démo.
 // Règle d'or : la crèche d'une équipe vient TOUJOURS de sa session, jamais de la requête.
-import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, normaliserCode, verifierMotDePasse } from './securite.js';
+import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, nouvelleCle, normaliserCode, verifierMotDePasse, verifierTemporaire } from './securite.js';
 import { Refus, aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
 import { GROUPES } from '../../web/js/protocoles.js'; // la même liste que dans l'outil d'audit
 import { hygiene, stock, verifierImages } from './registres.js';
@@ -69,6 +69,44 @@ async function noterEchec(db, cle, fenetre = FENETRE) {
     nombre = CASE WHEN jusqua < ?3 THEN 1 ELSE nombre + 1 END, jusqua = CASE WHEN jusqua < ?3 THEN ?2 ELSE jusqua END`).bind(cle, t + fenetre, t).run();
 }
 
+// Un compte administrateur ouvre toutes les crèches : le mot de passe seul ne suffit jamais.
+const CODES_SECOURS = 8;
+async function deuxiemeEtape(db, c, code) {
+  if (code == null || code === '') {
+    if (c.totp_actif) return { etape: 'code' };
+    const cle = nouvelleCle();
+    await db.prepare('UPDATE comptes SET totp = ? WHERE id = ? AND totp_actif = 0').bind(cle, c.id).run();
+    return { etape: 'activer', cle, lien: `otpauth://totp/${encodeURIComponent('Espace crèches')}:${encodeURIComponent(c.email)}?secret=${cle}&issuer=${encodeURIComponent('Espace crèches')}` };
+  }
+  const essais = 'double:' + c.id, saisi = normaliserCode(code).slice(0, 20);
+  await verifierEssais(db, essais, 5, 'une heure');
+  const refuse = async () => { await noterEchec(db, essais, 4 * FENETRE); refuser(401, 'Ce code ne fonctionne pas. Attendez le suivant et réessayez.'); };
+  let secours;
+  if (c.totp_actif && saisi.length === 12) {
+    // Un code de secours remplace le téléphone une seule fois.
+    const restants = lire(c.secours, []), e = await empreinte(saisi);
+    if (!restants.includes(e)) await refuse();
+    const r = await db.prepare('UPDATE comptes SET secours = ? WHERE id = ? AND secours = ?').bind(JSON.stringify(restants.filter((x) => x !== e)), c.id, c.secours).run();
+    if (!r.meta.changes) await refuse();
+  } else {
+    const pas = c.totp ? await verifierTemporaire(c.totp, saisi, c.totp_pas) : 0;
+    if (!pas) await refuse();
+    const r = await db.prepare('UPDATE comptes SET totp_pas = ?1 WHERE id = ?2 AND totp = ?3 AND totp_pas < ?1').bind(pas, c.id, c.totp).run();
+    if (!r.meta.changes) await refuse();
+    if (!c.totp_actif) {
+      secours = Array.from({ length: CODES_SECOURS }, nouveauCode);
+      await db.prepare('UPDATE comptes SET totp_actif = 1, secours = ? WHERE id = ?').bind(JSON.stringify(await Promise.all(secours.map((x) => empreinte(normaliserCode(x))))), c.id).run();
+    }
+  }
+  await db.prepare('DELETE FROM essais WHERE cle = ?').bind(essais).run();
+  return { ...await ouvrirSession(db, c), corps: { ok: true, secours } };
+}
+const effacerDouble = (db, id) => db.batch([
+  db.prepare('UPDATE comptes SET totp = NULL, totp_actif = 0, totp_pas = 0, secours = NULL WHERE id = ?').bind(id),
+  db.prepare('DELETE FROM sessions WHERE compte_id = ?').bind(id),
+  db.prepare('DELETE FROM essais WHERE cle = ?').bind('double:' + id),
+]);
+
 async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, env) {
   const p = chemin.replace(/^\/api\//, '').split('/').map(decodeURIComponent);
   const route = `${methode} ${p[0]}`;
@@ -103,20 +141,19 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
     const email = String(corps.email ?? '').trim().toLowerCase();
     const cles = ['mdp:' + await empreinte(ip), 'mdp:' + await empreinte(email)];
     for (const k of cles) await verifierEssais(db, k);
-    const c = await db.prepare("SELECT id, role, secret FROM comptes WHERE email = ? AND role = 'admin' AND actif = 1").bind(email).first();
+    const c = await db.prepare("SELECT id, role, email, secret, totp, totp_actif, totp_pas, secours FROM comptes WHERE email = ? AND role = 'admin' AND actif = 1").bind(email).first();
     if (!await verifierMotDePasse(String(corps.motdepasse ?? '').slice(0, 200), c?.secret)) {
       for (const k of cles) await noterEchec(db, k);
       refuser(401, 'Adresse e-mail ou mot de passe incorrect.');
     }
-    return { ...await ouvrirSession(db, c), corps: { ok: true } };
+    return deuxiemeEtape(db, c, corps.code);
   }
   if (route === 'POST initialiser') {
     const cle = 'init:' + await empreinte(ip);
     await verifierEssais(db, cle);
     if (await db.prepare("SELECT 1 FROM comptes WHERE role = 'admin'").first()) refuser(403, 'L’application est déjà configurée.');
     if (!env.CLE_INSTALLATION || !memeTexte(corps.cle ?? '', env.CLE_INSTALLATION)) { await noterEchec(db, cle); refuser(401, 'Clé d’installation incorrecte.'); }
-    const admin = await creerAdmin(db, corps);
-    return { ...await ouvrirSession(db, admin), corps: { ok: true } };
+    return deuxiemeEtape(db, await creerAdmin(db, corps));
   }
 
   const moi = await lireSession(db, jeton);
@@ -360,7 +397,7 @@ async function creerAdmin(db, corps) {
   if (await db.prepare('SELECT 1 FROM comptes WHERE email = ?').bind(email).first()) refuser(409, 'Cette adresse a déjà un compte.');
   const id = uid();
   await db.prepare("INSERT INTO comptes (id, role, prenom, email, secret, cree) VALUES (?, 'admin', ?, ?, ?, ?)").bind(id, prenom, email, await hacherMotDePasse(mdp), maintenant()).run();
-  return { id, role: 'admin' };
+  return { id, role: 'admin', email, totp_actif: 0 };
 }
 
 async function admin(methode, p, corps, db, moi) {
@@ -434,12 +471,19 @@ async function admin(methode, p, corps, db, moi) {
   if (route === 'GET fiches') return fiches(db);
   if (route === 'POST contenus') return importer(db, corps);
   if (route === 'DELETE contenus' && p[1] === 'fiche' && p[2]) { await db.prepare("DELETE FROM contenus WHERE type = 'fiche' AND id = ?").bind(p[2]).run(); return { ok: true }; }
-  if (route === 'GET admins') return { admins: (await db.prepare("SELECT id, prenom, email, vu FROM comptes WHERE role = 'admin' ORDER BY prenom").all()).results, moi: moi.id };
-  if (route === 'POST admins') { await creerAdmin(db, corps); return { ok: true }; }
+  if (route === 'GET admins') return { admins: (await db.prepare("SELECT id, prenom, email, vu, totp_actif AS protege, COALESCE(json_array_length(secours), 0) AS secours FROM comptes WHERE role = 'admin' ORDER BY prenom").all()).results, moi: moi.id };
+  if (route === 'POST admins' && !p[1]) { await creerAdmin(db, corps); return { ok: true }; }
   if (route === 'DELETE admins' && p[1]) {
     if (p[1] === moi.id) refuser(400, 'Vous ne pouvez pas supprimer votre propre accès.');
     await db.prepare("DELETE FROM comptes WHERE id = ? AND role = 'admin'").bind(p[1]).run();
     return { ok: true };
+  }
+  // Téléphone perdu ou changé : la double vérification se refait à la connexion suivante.
+  if (route === 'POST admins' && p[1] && p[2] === 'double') {
+    const c = await db.prepare('SELECT secret FROM comptes WHERE id = ?').bind(moi.id).first();
+    if (!await verifierMotDePasse(String(corps.motdepasse ?? '').slice(0, 200), c.secret)) refuser(400, 'Votre mot de passe est incorrect.');
+    if (!await db.prepare("SELECT 1 FROM comptes WHERE id = ? AND role = 'admin'").bind(p[1]).first()) introuvable();
+    await effacerDouble(db, p[1]); return { ok: true };
   }
   if (route === 'POST motdepasse') {
     const c = await db.prepare('SELECT secret FROM comptes WHERE id = ?').bind(moi.id).first();

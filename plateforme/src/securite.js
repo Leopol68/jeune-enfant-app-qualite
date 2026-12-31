@@ -1,4 +1,4 @@
-// Mots de passe, codes personnels et jetons. Rien n'est stocké en clair.
+// Mots de passe, codes personnels et jetons. Rien n'est stocké en clair, sauf la clé des codes temporaires, que le serveur doit relire.
 const enc = new TextEncoder();
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const deb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -45,3 +45,21 @@ function egaux(a, b) {
   return d === 0;
 }
 export const memeTexte = (a, b) => egaux(enc.encode(String(a)), enc.encode(String(b)));
+
+// ---------- Codes temporaires (TOTP, RFC 6238) : ceux des applications Mots de passe, Google Authenticator, etc. ----------
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export const nouvelleCle = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (o) => BASE32[o % 32]).join('');
+export const pasActuel = () => Math.floor(Date.now() / 30_000);
+export async function codeTemporaire(cle, pas = pasActuel()) {
+  const bits = Array.from(cle, (c) => BASE32.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const octets = Uint8Array.from(bits.match(/.{8}/g), (b) => parseInt(b, 2)), compteur = new DataView(new ArrayBuffer(8)); compteur.setBigUint64(0, BigInt(pas));
+  const k = await crypto.subtle.importKey('raw', octets, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const h = new DataView(await crypto.subtle.sign('HMAC', k, compteur.buffer));
+  return String((h.getUint32(h.getUint8(19) & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+/** Rend le pas de temps du code s'il est valable (à 30 secondes près) et jamais utilisé, sinon 0. */
+export async function verifierTemporaire(cle, code, dernier) {
+  let bon = 0;
+  for (const pas of [-1, 0, 1].map((n) => pasActuel() + n)) if (memeTexte(await codeTemporaire(cle, pas), code) && pas > dernier) bon = pas;
+  return bon;
+}

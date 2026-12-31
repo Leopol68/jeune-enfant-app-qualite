@@ -1,5 +1,6 @@
 // Remplace le serveur par la même API, exécutée ici sur une base en mémoire remplie d'exemples.
 import { traiter } from './api/api.js';
+import { codeTemporaire } from './api/securite.js';
 import { adapter } from './api/d1.js';
 
 const [contenus, [schema]] = await Promise.all(['contenus.json', 'schema.json'].map((f) => fetch(f).then((r) => r.json())));
@@ -17,7 +18,8 @@ const jetons = {}; let role = 'lea';
 const appel = async (jeton, methode, chemin, corps) => { const r = await traiter({ methode, chemin: '/api/' + chemin, corps: corps && JSON.parse(JSON.stringify(corps)), jeton, ip: 'demo' }, env); if (r.statut !== 200) throw new Error(chemin + ' : ' + r.corps.erreur); return r; };
 
 async function remplir() {
-  const A = jetons.edith = (await appel('', 'POST', 'initialiser', { cle: 'demo', prenom: 'Edith', email: 'edith@exemple.fr', motdepasse: 'mot de passe demo' })).jeton;
+  const compte = { email: 'edith@exemple.fr', motdepasse: 'mot de passe demo' }, { cle } = (await appel('', 'POST', 'initialiser', { cle: 'demo', prenom: 'Edith', ...compte })).corps;
+  const A = jetons.edith = (await appel('', 'POST', 'connexion', { ...compte, code: await codeTemporaire(cle) })).jeton;
   const adm = (m, c, x) => appel(A, m, 'admin/' + c, x).then((r) => r.corps);
   for (const c of contenus) await adm('POST', 'contenus', c);
   const parcours = contenus[0].parcours;

@@ -4,6 +4,7 @@ import { beforeEach, test } from 'node:test';
 import initSqlJs from 'sql.js';
 import { traiter } from '../src/api.js';
 import { nettoyer } from '../src/etiquettes.js';
+import { codeTemporaire, pasActuel } from '../src/securite.js';
 import { adapter } from './d1.mjs';
 import { castor, parcours, quiz } from './exemple.mjs';
 
@@ -11,7 +12,8 @@ const SQL = await initSqlJs();
 const MIGRATION = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
 const MDP = 'un mot de passe long';
 const IMAGE = 'data:image/jpeg;base64,' + 'A'.repeat(200);
-let env, brut, A, B, admin;
+const EDITH = { email: 'edith@exemple.fr', motdepasse: MDP };
+let env, brut, A, B, admin, cleEdith, secours;
 
 const appel = async (methode, chemin, corps, jeton, ip = '1.1.1.1') => traiter({ methode, chemin: '/api/' + chemin, corps, jeton, ip }, env);
 const ok = async (...a) => { const r = await appel(...a); assert.equal(r.statut, 200, `${a[0]} ${a[1]} : ${JSON.stringify(r.corps)}`); return r.corps; };
@@ -32,7 +34,8 @@ async function creche(nom) {
 beforeEach(async () => {
   brut = new SQL.Database(); brut.run(MIGRATION);
   env = { DB: adapter(brut), CLE_INSTALLATION: 'cle', lireEtiquettes: async (i) => [{ produit: 'Lait', n: i.length }] };
-  admin = (await appel('POST', 'initialiser', { cle: 'cle', prenom: 'Edith', email: 'edith@exemple.fr', motdepasse: MDP })).jeton;
+  cleEdith = (await appel('POST', 'initialiser', { cle: 'cle', prenom: 'Edith', email: 'edith@exemple.fr', motdepasse: MDP })).corps.cle;
+  const r = await appel('POST', 'connexion', { ...EDITH, code: await codeTemporaire(cleEdith) }); admin = r.jeton; secours = r.corps.secours;
   await ok('POST', 'admin/contenus', parcours, admin); await ok('POST', 'admin/contenus', quiz, admin);
   A = await creche('A'); B = await creche('B');
 });
@@ -187,7 +190,7 @@ test('essais limités, par adresse et par e-mail', async () => {
 });
 
 test('mot de passe : connexion, changement, déconnexion', async () => {
-  const autre = (await appel('POST', 'connexion', { email: 'Edith@exemple.fr ', motdepasse: MDP })).jeton; assert.ok(autre);
+  const autre = (await appel('POST', 'connexion', { email: 'Edith@exemple.fr ', motdepasse: MDP, code: secours[0] })).jeton; assert.ok(autre);
   await refus(400, 'POST', 'admin/motdepasse', { ancien: 'faux', nouveau: 'encore plus long' }, admin);
   await ok('POST', 'admin/motdepasse', { ancien: MDP, nouveau: 'encore plus long' }, admin);
   await refus(401, 'GET', 'admin/creches', undefined, autre); await ok('GET', 'admin/creches', undefined, admin);
@@ -293,4 +296,34 @@ test('fiches d’Edith : lisibles par les équipes, modifiables par les admins',
 
 test('contenus : fichiers invalides refusés', async () => {
   for (const c of [{}, { format: 'quiz-eaje', quiz: [{ id: '../x', titre: 't', questions: [] }] }, { format: 'parcours-eaje', parcours: { id: 'x' } }]) await refus(400, 'POST', 'admin/contenus', c, admin);
+});
+
+test('double vérification : code temporaire conforme à la norme', async () => {
+  // Vecteur du RFC 6238 (clé « 12345678901234567890 »), réduit à 6 chiffres.
+  assert.equal(await codeTemporaire('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', Math.floor(59 / 30)), '287082');
+  assert.equal(await codeTemporaire('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', Math.floor(1111111109 / 30)), '081804');
+});
+
+test('double vérification : le mot de passe seul n’ouvre rien, un code ne sert qu’une fois', async () => {
+  const r = await appel('POST', 'connexion', EDITH); assert.deepEqual(r.corps, { etape: 'code' }); assert.equal(r.jeton, undefined);
+  await refus(401, 'POST', 'connexion', { ...EDITH, code: await codeTemporaire(cleEdith) }); // déjà utilisé à l'activation
+  await ok('POST', 'connexion', { ...EDITH, code: await codeTemporaire(cleEdith, pasActuel() + 1) });
+  assert.equal(secours.length, 8); assert.ok(!JSON.stringify(brut.exec('SELECT * FROM comptes')).includes(secours[0].replace(/-/g, '')));
+  await ok('POST', 'connexion', { ...EDITH, code: secours[0].toLowerCase() }); await refus(401, 'POST', 'connexion', { ...EDITH, code: secours[0] });
+  for (let i = 0; i < 4; i++) await refus(401, 'POST', 'connexion', { ...EDITH, code: 'AAAA' + i });
+  await refus(429, 'POST', 'connexion', { ...EDITH, code: secours[1] });
+});
+
+test('téléphone perdu : un autre administrateur débloque, avec son propre mot de passe', async () => {
+  const lp = { email: 'lp@exemple.fr', motdepasse: 'un autre mot de passe' }; await ok('POST', 'admin/admins', { prenom: 'LP', ...lp }, admin);
+  const { cle } = await ok('POST', 'connexion', lp), autre = (await appel('POST', 'connexion', { ...lp, code: await codeTemporaire(cle) })).jeton;
+  const { moi } = await ok('GET', 'admin/admins', undefined, admin);
+  await refus(403, 'POST', `admin/admins/${moi}/double`, lp, A.direction);
+  await refus(400, 'POST', `admin/admins/${moi}/double`, { motdepasse: 'faux' }, autre);
+  await refus(404, 'POST', `admin/admins/${A.membre}/double`, lp, autre);
+  await ok('POST', `admin/admins/${moi}/double`, lp, autre);
+  await refus(401, 'GET', 'admin/creches', undefined, admin);
+  const r = await ok('POST', 'connexion', EDITH); assert.equal(r.etape, 'activer'); assert.notEqual(r.cle, cleEdith);
+  await refus(401, 'POST', 'connexion', { ...EDITH, code: secours[2] });
+  assert.equal((await ok('POST', 'connexion', { ...EDITH, code: await codeTemporaire(r.cle) })).secours.length, 8);
 });

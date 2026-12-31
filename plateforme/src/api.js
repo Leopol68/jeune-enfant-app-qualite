@@ -121,7 +121,7 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
     const code = normaliserCode(corps.code);
     const c = code.length === 12 && await db.prepare(`SELECT c.id, c.role, c.prenom, c.pin, k.actif AS ouverte, k.fin FROM comptes c JOIN creches k ON k.id = c.creche_id
       WHERE c.code_empreinte = ? AND c.actif = 1`).bind(await empreinte(code)).first();
-    if (!c) { await noterEchec(db, cle); refuser(401, 'Ce code ne fonctionne pas. Vérifiez-le ou demandez-en un nouveau à votre directrice.'); }
+    if (!c) { await noterEchec(db, cle); refuser(401, 'Ce code ne fonctionne pas. Retapez-le ou demandez-en un nouveau à votre directrice.'); }
     if (!c.ouverte || (c.fin && c.fin < aujourdhui())) refuser(403, 'L’accès de votre crèche est terminé. Contactez votre accompagnante.');
     // Le code vient de la directrice : seul, il n'ouvre rien. Le code secret, choisi par la personne, protège ses réponses et sa signature.
     const chiffres = CHIFFRES[c.role];

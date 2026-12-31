@@ -339,7 +339,7 @@ const audit = (o = {}) => ({ audit: 'a1', le: jourP(-1), moyenne: 2.5, criteres:
 const plan = async (c = 'equipe', j = A.direction) => (await ok('GET', `${c}/actions`, undefined, j)).actions;
 const tout = (v) => Object.fromEntries(QUESTIONS.map((q) => [q.id, v]));
 
-test('plan d’actions : de l’audit à la vérification sur place, chacune à sa place', async () => {
+test('plan d’actions : de l’audit au point fait ensemble, chacune à sa place', async () => {
   const adm = `admin/creches/${A.id}`;
   for (const j of [A.equipe, A.direction]) await refus(403, 'POST', 'equipe/evaluations', audit(), j);
   assert.equal((await ok('POST', `${adm}/evaluations`, audit(), admin)).ajoutees, 2);
@@ -347,21 +347,21 @@ test('plan d’actions : de l’audit à la vérification sur place, chacune à 
   assert.equal((await plan()).length, 2); assert.equal((await plan('equipe', B.direction)).length, 0);
   const [a, b] = await plan(); assert.deepEqual([a.ressource.titre, a.journal[0].par, a.origine], ['Quiz test', 'Edith', 'audit']);
   const u = (x) => `equipe/actions/${x.id}`;
-  await refus(404, 'POST', `${u(a)}/faite`, {}, B.direction); await refus(404, 'PATCH', u(a), {}, B.direction); await refus(404, 'POST', `admin/creches/${B.id}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  await refus(404, 'POST', `${u(a)}/faite`, {}, B.direction); await refus(404, 'PATCH', u(a), {}, B.direction); await refus(404, 'POST', `admin/creches/${B.id}/actions/${a.id}/point`, { constat: 'acquis' }, admin);
   await refus(403, 'POST', `${u(b)}/faite`, {}, A.equipe); await refus(403, 'PATCH', u(a), { echeance: jourP(3) }, A.equipe); await refus(403, 'DELETE', u(a), {}, A.equipe); await refus(403, 'POST', 'equipe/actions', action(), A.equipe);
   // la direction confie et change la date, sans réécrire le constat d'Edith ni effacer son action
   await ok('PATCH', u(b), { responsable: '*', echeance: jourP(20), titre: 'Autre chose' }, A.direction); await refus(403, 'DELETE', u(b), {}, A.direction);
   const b2 = (await plan()).find((x) => x.id === b.id); assert.deepEqual([b2.titre, b2.responsable, b2.echeance], ['Rester assise', '*', jourP(20)]);
   await refus(400, 'PATCH', u(b), { responsable: 'Inconnue' }, A.direction); await refus(400, 'PATCH', u(b), { ressource: 'quiz:absent' }, A.direction);
-  await refus(409, 'POST', `${adm}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  await refus(409, 'POST', `${adm}/actions/${a.id}/point`, { constat: 'acquis' }, admin);
   await ok('POST', `${u(a)}/faite`, { note: 'Fait' }, A.equipe); await refus(409, 'POST', `${u(a)}/faite`, {}, A.equipe);
-  await refus(403, 'POST', `${u(a)}/verifier`, { constat: 'acquis' }, A.direction);
+  await refus(403, 'POST', `${u(a)}/point`, { constat: 'acquis' }, A.equipe); await refus(404, 'POST', `${u(a)}/point`, { constat: 'acquis' }, B.direction);
   assert.equal((await ok('GET', 'admin/creches', undefined, admin)).creches.find((k) => k.id === A.id).plan.a_verifier, 1);
-  await refus(400, 'POST', `${adm}/actions/${a.id}/verifier`, { constat: 'a_reprendre', echeance: '' }, admin);
+  await refus(400, 'POST', `${adm}/actions/${a.id}/point`, { constat: 'a_reprendre', echeance: '' }, admin);
   assert.equal((await plan()).find((x) => x.id === a.id).statut, 'faite', 'une date oubliée ne change rien');
-  await ok('POST', `${adm}/actions/${a.id}/verifier`, { constat: 'a_reprendre', echeance: jourP(15), note: 'Encore un effort' }, admin);
+  await ok('POST', `${adm}/actions/${a.id}/point`, { constat: 'a_reprendre', echeance: jourP(15), note: 'Encore un effort' }, admin);
   await ok('POST', `${u(a)}/faite`, {}, A.equipe); await ok('POST', `${u(a)}/rouvrir`, {}, A.equipe); await ok('POST', `${u(a)}/faite`, {}, A.equipe);
-  await ok('POST', `${adm}/actions/${a.id}/verifier`, { constat: 'acquis' }, admin);
+  await ok('POST', `${u(a)}/point`, { constat: 'acquis' }, A.direction); // la direction conclut sans attendre Edith
   const f = (await plan()).find((x) => x.id === a.id); assert.equal(f.statut, 'verifiee'); assert.deepEqual(f.journal.map((j) => j.quoi), ['creee', 'faite', 'a_reprendre', 'faite', 'rouverte', 'faite', 'verifiee']);
   await refus(409, 'PATCH', u(a), { echeance: jourP(3) }, A.direction); await refus(409, 'POST', `${u(a)}/rouvrir`, {}, A.equipe);
 });

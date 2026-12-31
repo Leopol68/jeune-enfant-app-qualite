@@ -77,7 +77,7 @@ try {
 
   // ----- Retour admin et direction -----
   await a.goto(URL_ + '/#creches'); await a.waitForSelector('text=1 question de l’équipe'); await photo(a, 'admin-creches'); await a.click('text=1 question de l’équipe'); await a.fill('textarea', 'On regarde ça ensemble mardi.'); await a.click('text=Répondre à Léa'); await a.waitForSelector('.reponse');
-  for (const o of ['Suivi', 'Actions', 'Familles', 'Protocoles', 'Contrôle', 'Projet', 'Stocks', 'Nettoyage', 'Réglages']) { await a.click(`.sous-menu >> text=${o}`); await a.waitForTimeout(500); await photo(a, 'admin-' + o.toLowerCase()); }
+  for (const o of ['Suivi', 'Actions', 'Familles', 'Protocoles', 'Dossier PMI', 'Projet', 'Stocks', 'Nettoyage', 'Réglages']) { await a.click(`.sous-menu >> text=${o}`); await a.waitForTimeout(500); await photo(a, 'admin-' + o.toLowerCase()); }
   await a.click('.sous-menu >> text=Protocoles'); await a.waitForSelector('.pdf a[href^="blob:"]');
   await a.evaluate(() => { const f = URL.createObjectURL; URL.createObjectURL = (b) => { window.dernierPdf = b; return f.call(URL, b); }; }); await a.click('.sous-menu >> text=Stocks'); await a.waitForSelector('text=À racheter'); await a.click('.sous-menu >> text=Protocoles'); await a.waitForSelector('.pdf a[href^="blob:"]');
   assert.ok((await a.evaluate(async () => new TextDecoder('latin1').decode(await window.dernierPdf.arrayBuffer()))).match(/\/Type\s*\/Page\b/g).length <= 2, 'protocoles : deux pages au plus');

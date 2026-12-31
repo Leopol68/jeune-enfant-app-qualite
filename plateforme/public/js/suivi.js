@@ -15,7 +15,7 @@ export function vueSuivi(s, mascotte, qui) {
     <section class="bloc"><div class="entete"><h2>Séance par séance</h2></div><ul class="seances-suivi">${parcours.seances.map((x) => { const y = c.seances[x.semaine] ?? { lus: 0, gestes: 0 }; return html`<li><span>Semaine ${x.semaine}</span><b>${x.titre}</b><em>${pluriel(y.lus, 'personne')} sur ${c.membres}, ${pluriel(y.gestes, 'geste essayé', 'gestes essayés')}</em></li>`; })}</ul></section>
     <section class="bloc"><div class="entete"><h2>Ce que vit l’équipe, ce qui est observé</h2><p>${moment === 'fin' ? 'Fin de parcours' : 'Point de départ'}</p></div>
       ${s.autoeval[moment].moyennes ? '' : html`<p class="note">Les réponses de l’équipe s’affichent à partir de ${s.seuil} réponses, pour rester anonymes. Reçues : ${s.autoeval[moment].nombre}.</p>`}
-      <p class="legende"><i class="vecu"></i> Auto-évaluation de l’équipe <i class="observe"></i> Observation de l’accompagnante</p>
+      <p class="legende"><span><i class="vecu"></i> Auto-évaluation de l’équipe</span><span><i class="observe"></i> Observation de l’accompagnante</span></p>
       <ul class="reperes">${parcours.criteres.map((x) => html`<li><span>${x.libelle}</span><div class="regle">${POINT(s.autoeval[moment].moyennes?.[x.id], 'vecu')}${POINT(s.observations[moment][x.id], 'observe')}</div></li>`)}</ul>
       <p class="echelle"><span>${NIVEAUX[0]}</span><span>${NIVEAUX[3]}</span></p>
       ${ecarts.length ? html`<p class="conseil"><b>À discuter en équipe :</b> « ${ecarts[0].x.libelle} ». L’équipe et l’observation ne disent pas la même chose, c’est souvent là que l’échange est le plus riche.</p>` : ''}</section>`;

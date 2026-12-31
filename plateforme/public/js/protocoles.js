@@ -1,5 +1,5 @@
 // Protocoles : chacune dit où elle en est, l'équipe voit où elle en est ensemble.
-import { afficher, api, html, message, pluriel } from './outils.js';
+import { afficher, api, dateFr, html, jourLocal, message, pluriel } from './outils.js';
 
 const STATUTS = [['applique', 'Je l’applique'], ['connu', 'Je le connais'], ['non_connu', 'Je ne le connais pas']];
 
@@ -24,8 +24,8 @@ export async function ecranProtocoles(zone, quiz) {
 /** Totaux d'équipe, pour la direction et l'administration. */
 export function vueProtocoles({ membres, seuil, groupes }) {
   const tous = groupes.flatMap((g) => g.protocoles), aVoir = tous.filter((p) => p.totaux?.non_connu).sort((a, b) => b.totaux.non_connu / b.reponses - a.totaux.non_connu / a.reponses);
-  return html`<section class="bloc"><div class="entete"><h2>Protocoles</h2><p>${pluriel(membres, 'personne')} dans l’équipe</p></div>
+  return html`<section class="bloc etat-protocoles"><div class="entete"><h2>Protocoles</h2><p>${pluriel(membres, 'personne')} dans l’équipe<span class="papier">, au ${dateFr(jourLocal(), { day: 'numeric', month: 'long', year: 'numeric' })}</span></p></div>
     ${aVoir.length ? html`<div class="conseil"><p><b>À travailler en premier</b></p><ul>${aVoir.slice(0, 3).map((p) => html`<li>${p.titre}, inconnu de ${p.totaux.non_connu} sur ${p.reponses}</li>`)}</ul></div>` : ''}
-    <p class="legende"><i class="carre applique"></i> Appliqué <i class="carre connu"></i> Connu <i class="carre non_connu"></i> Pas connu</p><p class="note">Un total s’affiche à partir de ${seuil} réponses. Personne ne voit la réponse d’une personne.</p>
+    <p class="legende"><span><i class="carre applique"></i> Appliqué</span><span><i class="carre connu"></i> Connu</span><span><i class="carre non_connu"></i> Pas connu</span></p><p class="note">Un total s’affiche à partir de ${seuil} réponses. Personne ne voit la réponse d’une personne.</p>
     ${groupes.map((g) => html`<h3>${g.titre}</h3><ul class="totaux">${g.protocoles.map((p) => html`<li><span>${p.titre}</span>${p.totaux ? html`<div class="parts" role="img" aria-label="${p.totaux.applique} appliquent, ${p.totaux.connu} connaissent, ${p.totaux.non_connu} ne connaissent pas">${STATUTS.filter(([v]) => p.totaux[v]).map(([v]) => html`<i class="${v}" style="flex:${p.totaux[v]}">${p.totaux[v]}</i>`)}</div>` : html`<small>${p.reponses ? pluriel(p.reponses, 'réponse') : 'Pas encore de réponse'}</small>`}</li>`)}</ul>`)}</section>`;
 }

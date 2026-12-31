@@ -1,0 +1,2 @@
+{ "name": "Mon espace crèche", "short_name": "Ma crèche", "lang": "fr", "start_url": "./", "display": "standalone", "background_color": "#e6f0e4", "theme_color": "#1e4f44",
+  "icons": [ { "src": "icone-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icone-512.png", "sizes": "512x512", "type": "image/png" } ] }

@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { beforeEach, test } from 'node:test';
+import initSqlJs from 'sql.js';
+import { traiter } from '../src/api.js';
+import { nettoyer } from '../src/etiquettes.js';
+import { adapter } from './d1.mjs';
+import { castor, parcours, quiz } from './exemple.mjs';
+
+const SQL = await initSqlJs();
+const MIGRATION = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
+const MDP = 'un mot de passe long';
+const IMAGE = 'data:image/jpeg;base64,' + 'A'.repeat(200);
+let env, brut, A, B, admin;
+
+const appel = async (methode, chemin, corps, jeton, ip = '1.1.1.1') => traiter({ methode, chemin: '/api/' + chemin, corps, jeton, ip }, env);
+const ok = async (...a) => { const r = await appel(...a); assert.equal(r.statut, 200, `${a[0]} ${a[1]} : ${JSON.stringify(r.corps)}`); return r.corps; };
+const refus = async (statut, ...a) => { const r = await appel(...a); assert.equal(r.statut, statut, `${a[0]} ${a[1]} : ${JSON.stringify(r.corps)}`); return r.corps; };
+const entrer = async (code, ip) => (await appel('POST', 'entrer', { code }, '', ip)).jeton;
+const demain = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const produit = (o = {}) => ({ produit: 'Yaourt nature', marque: 'M', fournisseur: 'F', lot: 'L1', type_date: 'DLC', limite: demain(5), quantite: 4, emplacement: 'frigo', ...o });
+
+async function creche(nom) {
+  const { id } = await ok('POST', 'admin/creches', { nom, ville: '', mascotte: castor }, admin);
+  const lea = await ok('POST', `admin/creches/${id}/membres`, { prenom: 'Léa', role: 'equipe' }, admin);
+  const dir = await ok('POST', `admin/creches/${id}/membres`, { prenom: 'Nora', role: 'direction' }, admin);
+  await ok('PUT', `admin/creches/${id}/programme`, { parcours: 'test', debut: demain(-8), objectifs: ['Objectif ' + nom] }, admin);
+  return { id, code: lea.code, membre: lea.id, equipe: await entrer(lea.code), direction: await entrer(dir.code) };
+}
+
+beforeEach(async () => {
+  brut = new SQL.Database(); brut.run(MIGRATION);
+  env = { DB: adapter(brut), CLE_INSTALLATION: 'cle', lireEtiquettes: async (i) => [{ produit: 'Lait', n: i.length }] };
+  admin = (await appel('POST', 'initialiser', { cle: 'cle', prenom: 'Edith', email: 'edith@exemple.fr', motdepasse: MDP })).jeton;
+  await ok('POST', 'admin/contenus', parcours, admin); await ok('POST', 'admin/contenus', quiz, admin);
+  A = await creche('A'); B = await creche('B');
+});
+
+test('installation : une seule fois, avec la bonne clé', async () => {
+  await refus(403, 'POST', 'initialiser', { cle: 'cle', prenom: 'X', email: 'x@x.fr', motdepasse: MDP });
+  brut = new SQL.Database(); brut.run(MIGRATION); env.DB = adapter(brut);
+  await refus(401, 'POST', 'initialiser', { cle: 'faux', prenom: 'X', email: 'x@x.fr', motdepasse: MDP });
+  env.CLE_INSTALLATION = undefined;
+  await refus(401, 'POST', 'initialiser', { prenom: 'X', email: 'x@x.fr', motdepasse: MDP });
+});
+
+test('sans connexion, aucune donnée', async () => {
+  for (const c of ['equipe/accueil', 'equipe/stock', 'equipe/hygiene', 'direction', 'admin/creches', 'admin/admins', 'admin/contenus']) await refus(401, 'GET', c, undefined, '');
+  await refus(401, 'GET', 'admin/creches', undefined, 'jeton-invente');
+});
+
+test('une équipe et une direction n’accèdent à aucune route d’administration', async () => {
+  const routes = [['GET', 'admin/creches'], ['GET', `admin/creches/${A.id}`], ['GET', `admin/creches/${B.id}`], ['GET', 'admin/admins'], ['GET', 'admin/contenus'],
+    ['POST', 'admin/creches'], ['PATCH', `admin/creches/${A.id}`], ['DELETE', `admin/creches/${B.id}`], ['POST', `admin/creches/${B.id}/membres`], ['PUT', `admin/creches/${A.id}/observations`],
+    ['GET', `admin/creches/${B.id}/stock`], ['POST', 'admin/contenus'], ['POST', 'admin/admins'], ['POST', 'admin/motdepasse']];
+  for (const jeton of [A.equipe, A.direction]) for (const [m, c] of routes) await refus(403, m, c, {}, jeton);
+  await refus(403, 'GET', 'direction', undefined, A.equipe);
+  await refus(403, 'GET', 'equipe/accueil', undefined, admin);
+});
+
+test('cloisonnement : les stocks et la désinfection d’une crèche sont invisibles et intouchables pour une autre', async () => {
+  await ok('POST', 'equipe/stock', { produits: [produit()], creche_id: B.id, creche: B.id }, A.equipe);
+  await ok('POST', 'equipe/hygiene/taches', { taches: [{ zone: 'Repas', nom: 'Tables', frequence: 'jour', fois: 2 }] }, A.direction);
+  const s = (await ok('GET', 'equipe/stock', undefined, A.equipe)).produits, t = (await ok('GET', 'equipe/hygiene', undefined, A.equipe)).taches;
+  assert.equal(s.length, 1); assert.equal(t.length, 1);
+  assert.equal((await ok('GET', 'equipe/stock', undefined, B.equipe)).produits.length, 0);
+  assert.equal((await ok('GET', 'equipe/hygiene', undefined, B.equipe)).taches.length, 0);
+  await refus(404, 'POST', `equipe/stock/${s[0].id}/sortir`, { motif: 'jete' }, B.equipe);
+  await refus(404, 'POST', `equipe/stock/${s[0].id}/ouvrir`, { jours: 2 }, B.direction);
+  await refus(404, 'POST', 'equipe/hygiene/passages', { tache: t[0].id }, B.equipe);
+  await refus(404, 'DELETE', `equipe/hygiene/taches/${t[0].id}`, {}, B.direction);
+  await ok('POST', 'equipe/hygiene/passages', { tache: t[0].id }, A.equipe);
+  assert.equal((await ok('GET', `equipe/hygiene/registre/${demain(-2)}/${demain(2)}`, undefined, B.direction)).passages.length, 0);
+  // même un admin doit passer par la bonne crèche
+  await refus(404, 'POST', `admin/creches/${B.id}/stock/${s[0].id}/sortir`, { motif: 'jete' }, admin);
+  await refus(404, 'POST', `admin/creches/${B.id}/membres/${A.membre}/code`, {}, admin);
+});
+
+test('cloisonnement : parcours, objectifs et auto-évaluation', async () => {
+  const a = await ok('GET', 'equipe/accueil', undefined, A.equipe);
+  assert.deepEqual(a.programme.objectifs, ['Objectif A']); assert.equal(a.programme.semaine, 2);
+  await ok('PUT', 'equipe/avancement', { cle: 'seance:test:2', etat: { geste: 'oui' } }, A.equipe);
+  await ok('POST', 'equipe/autoeval', { moment: 'debut', reponses: { c1: 2, c2: 3 } }, A.equipe);
+  assert.equal((await ok('GET', 'direction', undefined, A.direction)).autoeval.debut.nombre, 1);
+  const b = await ok('GET', 'direction', undefined, B.direction);
+  assert.equal(b.autoeval.debut.nombre, 0); assert.equal(b.collectif.gestes, 0); assert.deepEqual(b.programme.objectifs, ['Objectif B']);
+});
+
+test('aucun résultat individuel ne remonte à la direction ni à l’admin', async () => {
+  await ok('PUT', 'equipe/avancement', { cle: 'quiz:P01', etat: { score: 1 } }, A.equipe);
+  await ok('PUT', 'equipe/avancement', { cle: 'seance:test:2', etat: { geste: 'non' } }, A.equipe);
+  await ok('POST', 'equipe/autoeval', { moment: 'debut', reponses: { c1: 1, c2: 1 } }, A.equipe);
+  await refus(409, 'POST', 'equipe/autoeval', { moment: 'debut', reponses: { c1: 4, c2: 4 } }, A.equipe);
+  const d = await ok('GET', 'direction', undefined, A.direction), f = await ok('GET', `admin/creches/${A.id}`, undefined, admin);
+  assert.equal(d.autoeval.debut.moyennes, null, 'moyenne masquée sous 3 réponses');
+  assert.ok(!/score/.test(JSON.stringify(d) + JSON.stringify(f)));
+  assert.ok(!JSON.stringify(d).includes('Léa'));
+  for (const c of [2, 3]) { const m = await ok('POST', `admin/creches/${A.id}/membres`, { prenom: 'P' + c }, admin); await ok('POST', 'equipe/autoeval', { moment: 'debut', reponses: { c1: c, c2: c } }, await entrer(m.code)); }
+  assert.equal((await ok('GET', 'direction', undefined, A.direction)).autoeval.debut.moyennes.c1, 2);
+  const cols = brut.exec('SELECT * FROM autoeval')[0].columns; assert.deepEqual(cols, ['id', 'creche_id', 'parcours_id', 'moment', 'reponses']);
+});
+
+test('codes : jamais stockés en clair, remplaçables, coupés avec l’accès', async () => {
+  assert.match(A.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.ok(!JSON.stringify(brut.exec('SELECT * FROM comptes')).includes(A.code.replace(/-/g, '')));
+  assert.ok(!JSON.stringify(brut.exec('SELECT * FROM sessions')).includes(A.equipe));
+  assert.ok(await entrer(A.code.toLowerCase().replace(/-/g, ' ')));
+  const { code } = await ok('POST', `admin/creches/${A.id}/membres/${A.membre}/code`, {}, admin);
+  await refus(401, 'GET', 'equipe/accueil', undefined, A.equipe);
+  await refus(401, 'POST', 'entrer', { code: A.code }, '');
+  const j = await entrer(code); await ok('GET', 'equipe/accueil', undefined, j);
+  await ok('DELETE', `admin/creches/${A.id}/membres/${A.membre}`, {}, admin);
+  await refus(401, 'GET', 'equipe/accueil', undefined, j);
+});
+
+test('fin de location : l’accès se ferme, les données restent', async () => {
+  await ok('PATCH', `admin/creches/${A.id}`, { fin: demain(-2) }, admin);
+  await refus(401, 'GET', 'equipe/accueil', undefined, A.equipe); await refus(403, 'POST', 'entrer', { code: A.code }, '');
+  await ok('GET', 'equipe/accueil', undefined, B.equipe);
+  await ok('PATCH', `admin/creches/${A.id}`, { fin: null }, admin); await ok('GET', 'equipe/accueil', undefined, A.equipe);
+});
+
+test('essais limités, par adresse et par e-mail', async () => {
+  for (let i = 0; i < 10; i++) await refus(401, 'POST', 'entrer', { code: 'AAAA-AAAA-AAAA' }, '', '9.9.9.9');
+  await refus(429, 'POST', 'entrer', { code: A.code }, '', '9.9.9.9');
+  assert.ok(await entrer(A.code, '8.8.8.8'));
+  for (let i = 0; i < 10; i++) await refus(401, 'POST', 'connexion', { email: 'edith@exemple.fr', motdepasse: 'faux' }, '', '7.7.7.' + i);
+  await refus(429, 'POST', 'connexion', { email: 'edith@exemple.fr', motdepasse: MDP }, '', '6.6.6.6');
+});
+
+test('mot de passe : connexion, changement, déconnexion', async () => {
+  const autre = (await appel('POST', 'connexion', { email: 'Edith@exemple.fr ', motdepasse: MDP })).jeton; assert.ok(autre);
+  await refus(400, 'POST', 'admin/motdepasse', { ancien: 'faux', nouveau: 'encore plus long' }, admin);
+  await ok('POST', 'admin/motdepasse', { ancien: MDP, nouveau: 'encore plus long' }, admin);
+  await refus(401, 'GET', 'admin/creches', undefined, autre); await ok('GET', 'admin/creches', undefined, admin);
+  await ok('POST', 'sortir', {}, admin); await refus(401, 'GET', 'admin/creches', undefined, admin);
+});
+
+test('stocks : ordre par urgence, périmé jamais utilisable, ouverture, seuil', async () => {
+  await ok('POST', 'equipe/stock', { produits: [produit({ limite: demain(9), lot: 'loin' }), produit({ limite: demain(1), lot: 'proche' }), produit({ limite: demain(-2), lot: 'perime', quantite: 1 })] }, A.equipe);
+  const lire = async () => (await ok('GET', 'equipe/stock', undefined, A.equipe));
+  let { produits } = await lire();
+  assert.deepEqual(produits.map((p) => p.lot), ['perime', 'proche', 'loin']);
+  await refus(409, 'POST', `equipe/stock/${produits[0].id}/sortir`, { motif: 'utilise' }, A.equipe);
+  await refus(409, 'POST', `equipe/stock/${produits[0].id}/ouvrir`, { jours: 3 }, A.equipe);
+  await ok('POST', `equipe/stock/${produits[0].id}/sortir`, { motif: 'jete' }, A.equipe);
+  await refus(409, 'POST', `equipe/stock/${produits[1].id}/sortir`, { motif: 'utilise', quantite: 9 }, A.equipe);
+  await ok('POST', `equipe/stock/${produits[2].id}/ouvrir`, { jours: 0 }, A.equipe);
+  produits = (await lire()).produits;
+  assert.equal(produits[0].lot, 'loin'); assert.equal(produits[0].jours, 0); assert.equal(produits[0].quantite, 1);
+  assert.equal(produits.reduce((t, p) => t + p.quantite, 0), 8);
+  await refus(403, 'PUT', 'equipe/stock/seuil', { produit: 'yaourt nature', minimum: 10 }, A.equipe);
+  await ok('PUT', 'equipe/stock/seuil', { produit: 'yaourt nature', minimum: 10 }, A.direction);
+  assert.equal((await lire()).seuils[0].manque, 2);
+  const h = (await ok('GET', 'equipe/stock/historique', undefined, A.direction)).sorties;
+  assert.equal(h.length, 1); assert.equal(h[0].lot, 'perime'); assert.equal(h[0].par, 'Léa');
+  for (const o of [{ limite: '2026-02-31' }, { limite: '' }, { quantite: 0 }, { produit: ' ' }, { emplacement: 'x' }]) await refus(400, 'POST', 'equipe/stock', { produits: [produit(o)] }, A.equipe);
+});
+
+test('lecture photo : limites par personne, par crèche, et images vérifiées', async () => {
+  await refus(400, 'POST', 'equipe/lecture', { images: ['data:image/svg+xml;base64,AAAA'] }, A.equipe);
+  await refus(400, 'POST', 'equipe/lecture', { images: Array(5).fill(IMAGE) }, A.equipe);
+  const r = await ok('POST', 'equipe/lecture', { images: [IMAGE, IMAGE] }, A.equipe);
+  assert.equal(r.produits[0].n, 2); assert.deepEqual(r.reste, { jour: 9, mois: 99, limite_mois: 100 });
+  for (let i = 0; i < 9; i++) await ok('POST', 'equipe/lecture', { images: [IMAGE] }, A.equipe);
+  await refus(429, 'POST', 'equipe/lecture', { images: [IMAGE] }, A.equipe);
+  await ok('PATCH', `admin/creches/${A.id}`, { lectures_mois: 11 }, admin);
+  await ok('POST', 'equipe/lecture', { images: [IMAGE] }, A.direction);
+  await refus(429, 'POST', 'equipe/lecture', { images: [IMAGE] }, A.direction);
+  assert.equal((await ok('GET', 'equipe/lecture', undefined, B.equipe)).mois, 100);
+  assert.equal((await ok('GET', 'equipe/stock', undefined, A.equipe)).produits.length, 0, 'une lecture n’entre rien en stock');
+  env.lireEtiquettes = null; await refus(503, 'POST', 'equipe/lecture', { images: [IMAGE] }, B.equipe);
+});
+
+test('lecture photo : une date impossible est effacée', () => {
+  assert.deepEqual(nettoyer([{ limite: '2026-02-31', quantite: 0 }, { limite: '2026-03-01', quantite: 3 }, { limite: '12/03/2026', quantite: 2 }]).map((p) => [p.limite, p.quantite]), [['', 1], ['2026-03-01', 3], ['', 2]]);
+});
+
+test('désinfection : signature, annulation de la sienne seulement, historique conservé', async () => {
+  await refus(403, 'POST', 'equipe/hygiene/taches', { taches: [{ zone: 'Z', nom: 'N', frequence: 'jour' }] }, A.equipe);
+  await ok('POST', 'equipe/hygiene/taches', { taches: [{ zone: 'Z', nom: 'N', frequence: 'jour' }, { zone: 'Z', nom: 'S', frequence: 'semaine' }] }, A.direction);
+  const t = async (j = A.equipe) => (await ok('GET', 'equipe/hygiene', undefined, j)).taches;
+  await ok('POST', 'equipe/hygiene/passages', { tache: (await t())[0].id, remarque: 'RAS' }, A.equipe);
+  const f = (await t())[0].passages[0]; assert.equal(f.par, 'Léa'); assert.equal(f.amoi, true);
+  assert.equal((await t(A.direction))[0].passages[0].amoi, false);
+  await refus(403, 'DELETE', `equipe/hygiene/passages/${f.id}`, {}, A.direction);
+  await ok('DELETE', `equipe/hygiene/taches/${(await t())[0].id}`, {}, A.direction);
+  assert.equal((await t()).length, 1);
+  assert.equal((await ok('GET', `equipe/hygiene/registre/${demain(-1)}/${demain(1)}`, undefined, A.direction)).passages.length, 1);
+});
+
+test('suppression d’une crèche : confirmation, puis effacement complet', async () => {
+  await ok('POST', 'equipe/stock', { produits: [produit()] }, A.equipe);
+  await refus(400, 'DELETE', `admin/creches/${A.id}`, { confirmation: 'B' }, admin);
+  await ok('DELETE', `admin/creches/${A.id}`, { confirmation: 'A' }, admin);
+  await refus(401, 'GET', 'equipe/accueil', undefined, A.equipe);
+  for (const table of ['comptes', 'stock', 'programmes']) assert.equal(brut.exec(`SELECT COUNT(*) FROM ${table} WHERE creche_id = '${A.id}'`)[0].values[0][0], 0);
+  await ok('GET', 'equipe/accueil', undefined, B.equipe);
+});
+
+test('questions à Edith : visibles de leur autrice et des admins, jamais d’une autre personne', async () => {
+  await ok('POST', 'equipe/questions', { texte: 'Comment faire ?' }, A.equipe);
+  assert.equal((await ok('GET', 'equipe/questions', undefined, A.direction)).questions.length, 0);
+  assert.equal((await ok('GET', `admin/creches/${B.id}/questions`, undefined, admin)).questions.length, 0);
+  const [q] = (await ok('GET', `admin/creches/${A.id}/questions`, undefined, admin)).questions; assert.equal(q.prenom, 'Léa');
+  await refus(404, 'PUT', `admin/creches/${B.id}/questions/${q.id}`, { reponse: 'x' }, admin);
+  await refus(403, 'PUT', `admin/creches/${A.id}/questions/${q.id}`, { reponse: 'x' }, A.equipe);
+  await ok('PUT', `admin/creches/${A.id}/questions/${q.id}`, { reponse: 'On en parle mardi.' }, admin);
+  assert.equal((await ok('GET', 'equipe/questions', undefined, A.equipe)).questions[0].reponse, 'On en parle mardi.');
+});
+
+test('fiches d’Edith : lisibles par les équipes, modifiables par les admins', async () => {
+  const f = { format: 'fiches-eaje', fiches: [{ id: 'f1', titre: 'T', theme: 'Repas', texte: 'Texte' }] };
+  await refus(403, 'POST', 'admin/contenus', f, A.direction); await ok('POST', 'admin/contenus', f, admin);
+  assert.equal((await ok('GET', 'equipe/fiches', undefined, A.equipe)).fiches[0].titre, 'T');
+  await ok('DELETE', 'admin/contenus/fiche/f1', {}, admin);
+  assert.equal((await ok('GET', 'equipe/fiches', undefined, A.equipe)).fiches.length, 0);
+});
+
+test('contenus : fichiers invalides refusés', async () => {
+  for (const c of [{}, { format: 'quiz-eaje', quiz: [{ id: '../x', titre: 't', questions: [] }] }, { format: 'parcours-eaje', parcours: { id: 'x' } }]) await refus(400, 'POST', 'admin/contenus', c, admin);
+});

@@ -19,6 +19,7 @@ Application web (PWA) pour auditer la qualité d'accueil des crèches sur iPad, 
 - L'appli refuse un critère identique et signale les critères proches pendant la saisie.
 - Les protocoles, les quiz et la fiche des crèches sont dans `plateforme/`, pas ici. L'onglet « Audits » d'une crèche ouvre `#/creche/<id>/<nom>/<ville>`.
 - Les audits et les photos sont stockés **sur l'appareil uniquement** (IndexedDB). Seule la rédaction par l'IA, à la demande, envoie les notes et commentaires.
+- Dans `plateforme/`, le bilan propose « Créer les actions à suivre » : les points à travailler passent dans le plan d'actions de la crèche (`web/js/plan.js`).
 - L'application fonctionne sans réseau une fois ouverte une première fois (service worker).
 - Les photos sont réduites à 1600 px (JPEG) dès la prise de vue.
 - Rapport PDF généré sur l'appareil, hors ligne, avec [pdfmake](https://github.com/bpampuch/pdfmake) 0.2.23 (licence MIT, copié dans `web/vendor/pdfmake/`).

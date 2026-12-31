@@ -4,6 +4,7 @@ import { enregistrerBientot, h, pluriel, shareOrDownload, terminerEnregistrement
 import { avancement, fmtNote, moyenne, niveau, palier, parAxe, pointsForts, priorites } from './notes.js';
 import { premierMomentAFaire } from './visite.js';
 import { buildReport } from './report.js';
+import { envoyerAuPlan, espace } from './plan.js';
 
 const FICHE = [['gestionnaire', 'Gestionnaire'], ['adresse', 'Adresse'], ['places', 'Places agréées', 'number'], ['salaries', 'Nombre de salarié·e·s', 'number']];
 
@@ -15,14 +16,14 @@ export function ecranBilan(audit, structure, { sauver, retourListe }) {
 
   const champ = (objet, cle, label, props = {}) => h('label', {}, label, h(props.rows ? 'textarea' : 'input', { value: objet[cle] ?? '', oninput: (e) => { objet[cle] = e.target.value; enregistrerBientot(sauver); }, ...props }));
   const synthese = champ(audit, 'synthese', 'Synthèse', { rows: 6, placeholder: 'Impression d’ensemble, éléments marquants de la visite' });
-  const actions = champ(audit, 'actions', 'Plan d’actions', { rows: 6, placeholder: 'Une action par ligne, avec qui et pour quand' });
+  const actions = champ(audit, 'actions', 'Recommandations', { rows: 6, placeholder: 'Vos conseils à la crèche, un par ligne' });
 
   const etatIa = h('p', { class: 'doux', role: 'status' });
   const ia = h('button', { type: 'button', text: 'Proposer un texte avec l’IA', onclick: async () => {
     const st = await loadSettings();
     if (!st.iaUrl || !st.iaCode) { etatIa.textContent = 'Renseignez d’abord l’adresse et le code du service IA dans les réglages, depuis la liste des audits.'; return; }
     if (!navigator.onLine) { etatIa.textContent = 'La rédaction par l’IA demande une connexion Internet.'; return; }
-    if ((audit.synthese || audit.actions) && !confirm('Remplacer la synthèse et le plan d’actions actuels par une proposition de l’IA ?')) return;
+    if ((audit.synthese || audit.actions) && !confirm('Remplacer la synthèse et les recommandations actuelles par une proposition de l’IA ?')) return;
     ia.disabled = true;
     etatIa.textContent = 'Rédaction en cours, jusqu’à une minute…';
     try {
@@ -55,6 +56,12 @@ export function ecranBilan(audit, structure, { sauver, retourListe }) {
     h('div', { class: 'deux' },
       h('section', { class: 'carte', id: 'priorites' }, h('h2', { text: 'À travailler' }), aTravailler.length ? aTravailler.map(lien) : h('p', { class: 'doux', text: 'Les critères notés 1 ou 2 s’affichent ici.' })),
       h('section', { class: 'carte', id: 'forts' }, h('h2', { text: 'Points forts' }), forts.length ? forts.map(lien) : h('p', { class: 'doux', text: 'Les critères notés 4 s’affichent ici.' }))),
+    espace() ? h('section', { class: 'carte suite-audit' }, h('div', {}, h('h2', { text: 'Et après la visite ?' }), h('p', { class: 'doux', text: aTravailler.length
+      ? `${pluriel(aTravailler.length, 'point à travailler', 'points à travailler')} à transformer en actions : qui, pour quand, avec quelle formation. Vous vérifierez à la prochaine visite.` : 'Envoyez les résultats dans l’espace de la crèche, pour son projet d’évaluation.' })),
+      h('button', { type: 'button', text: aTravailler.length ? 'Créer les actions à suivre' : 'Envoyer les résultats', disabled: !fait, onclick: async () => {
+        if (fait < total && !confirm(`${pluriel(total - fait, 'critère')} sans note. Envoyer quand même ?`)) return;
+        await terminerEnregistrement(); envoyerAuPlan(audit, structure);
+      } })) : null,
     h('section', { class: 'carte champs' }, h('h2', { text: 'Textes du rapport' }), synthese, actions,
       h('div', { class: 'actions' }, ia), h('p', { class: 'doux', text: 'L’IA reçoit les notes et les commentaires, jamais le nom de la crèche, son adresse ni les photos.' }), etatIa),
     h('section', { class: 'carte champs' }, h('h2', { text: 'Couverture du rapport' }), h('div', { class: 'deux' },

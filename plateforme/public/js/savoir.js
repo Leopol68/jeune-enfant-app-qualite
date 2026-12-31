@@ -1,16 +1,9 @@
 // Savoir-faire : les fiches d'Edith, les quiz, et une question à lui poser directement.
 import { ecranProtocoles } from './protocoles.js';
 import { afficher, api, bulle, dateFr, etat, fenetre, html, ico, message } from './outils.js';
+import { mettreEnForme } from './texte.js';
 
-/** Texte simple d'une fiche : « # » pour un sous-titre, « - » pour une liste, ligne vide entre paragraphes. */
-export const mettreEnForme = (t) => t.split(/\n\s*\n/).map((bloc) => {
-  const l = bloc.split('\n').map((x) => x.trim()).filter(Boolean), sortie = []; let liste = [];
-  const vider = () => { if (liste.length) sortie.push(html`<ul>${liste.map((x) => html`<li>${x}</li>`)}</ul>`); liste = []; };
-  for (const x of l) if (x.startsWith('- ')) liste.push(x.slice(2)); else { vider(); sortie.push(x.startsWith('#') ? html`<h3>${x.replace(/^#+\s*/, '')}</h3>` : html`<p>${x}</p>`); }
-  vider(); return sortie;
-});
-
-export async function savoir(page, onglet = 'protocoles') {
+export async function savoir(page, onglet = 'protocoles', cible) {
   const m = etat.moi.creche.mascotte;
   const [{ fiches }, { questions }, d] = await Promise.all([api('GET', 'equipe/fiches'), api('GET', 'equipe/questions'), api('GET', 'equipe/accueil')]);
   const listeFiches = (q = '') => {
@@ -31,5 +24,6 @@ export async function savoir(page, onglet = 'protocoles') {
     lire: ({ id }) => { const f = fiches.find((x) => x.id === id); fenetre(f.titre, html`<article class="fiche">${mettreEnForme(f.texte)}</article><a class="texte" href="#savoir.edith">${ico('question')} Une question sur cette fiche ?</a>`); },
     poser: async (f) => { await api('POST', 'equipe/questions', f); message('Question envoyée à Edith.'); await savoir(page, 'edith'); },
   });
-  if (o === 'protocoles') await ecranProtocoles(page.querySelector('#protocoles'), d.quiz.map((q) => q.id));
+  if (o === 'protocoles') await ecranProtocoles(page.querySelector('#protocoles'), d.quiz.map((q) => q.id), cible);
+  if (o === 'fiches' && cible && fiches.some((f) => f.id === cible)) page.actions.lire({ id: cible }); // lien venu d'une action
 }

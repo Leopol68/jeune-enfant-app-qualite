@@ -4,6 +4,7 @@ import { aleatoire, empreinte, hacherMotDePasse, memeTexte, nouveauCode, nouvell
 import { Refus, aujourdhui, date, introuvable, lire, maintenant, parmi, refuser, texte, uid } from './outils.js';
 import { GROUPES } from './protocoles.js';
 import { hygiene, stock, verifierImages } from './registres.js';
+import { RUBRIQUES, avisPublic, compterActions, qualite } from './qualite.js';
 
 const JOUR = 86_400_000;
 const DUREE = { admin: 30 * JOUR, direction: JOUR / 2, equipe: 30 * JOUR };
@@ -156,6 +157,8 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
     return deuxiemeEtape(db, await creerAdmin(db, corps));
   }
 
+  if (p[0] === 'avis' && p[1]) return avisPublic(methode, p[1], corps, db, ip);
+
   const moi = await lireSession(db, jeton);
   if (route === 'GET moi') {
     if (!moi) return { compte: null, vierge: !await db.prepare("SELECT 1 FROM comptes WHERE role = 'admin'").first() };
@@ -172,6 +175,7 @@ async function aiguiller({ methode, chemin, corps = {}, jeton, ip = '' }, db, en
     const gere = moi.role === 'direction';
     if (p[1] === 'stock') return stock(methode, p.slice(2), corps, db, moi.creche_id, moi, gere);
     if (p[1] === 'hygiene') return hygiene(methode, p.slice(2), corps, db, moi.creche_id, moi, gere);
+    if (RUBRIQUES.includes(p[1])) return qualite(p[1], methode, p.slice(2), corps, db, moi.creche_id, moi, moi.role, VUES);
     if (p[1] === 'lecture' && methode === 'POST') return lecture(db, env, moi, corps);
     if (p[1] === 'lecture' && methode === 'GET') return { active: Boolean(env.lireEtiquettes), ...await resteLectures(db, moi) };
     return equipe(methode, p.slice(1), corps, db, moi);
@@ -387,6 +391,8 @@ async function suivi(db, creche) {
   return { programme: { parcours, debut: prog.debut, semaine: semaineDe(prog.debut), objectifs: lire(prog.objectifs, []) }, collectif: col, autoeval, observations, seuil: SEUIL_ANONYMAT };
 }
 
+const VUES = { suivi, protocoles: vueProtocoles };
+
 // ---------- Espace d'administration ----------
 async function creerAdmin(db, corps) {
   const email = texte(corps.email, 200, 'E-mail').toLowerCase();
@@ -406,8 +412,8 @@ async function admin(methode, p, corps, db, moi) {
     if (methode === 'GET') {
       const { results } = await db.prepare(`SELECT k.*, (SELECT COUNT(*) FROM comptes c WHERE c.creche_id = k.id AND c.actif = 1) AS membres, (SELECT COUNT(*) FROM questions q WHERE q.creche_id = k.id AND q.reponse IS NULL) AS questions FROM creches k ORDER BY k.actif DESC, k.nom`).all();
       return { creches: await Promise.all(results.map(async (k) => {
-        const s = await suivi(db, k.id);
-        return { ...vueCreche(k), membres: k.membres, questions: k.questions, etat: s.programme && { titre: s.programme.parcours.titre, semaine: s.programme.semaine, semaines: s.programme.parcours.semaines, part: s.collectif.part, autoeval: s.autoeval.debut.nombre, observe: Object.keys(s.observations.debut).length, criteres: s.programme.parcours.criteres.length, observeFin: Object.keys(s.observations.fin).length } };
+        const [s, plan] = await Promise.all([suivi(db, k.id), compterActions(db, k.id)]);
+        return { ...vueCreche(k), membres: k.membres, questions: k.questions, plan, etat: s.programme && { titre: s.programme.parcours.titre, semaine: s.programme.semaine, semaines: s.programme.parcours.semaines, part: s.collectif.part, autoeval: s.autoeval.debut.nombre, observe: Object.keys(s.observations.debut).length, criteres: s.programme.parcours.criteres.length, observeFin: Object.keys(s.observations.fin).length } };
       })) };
     }
     if (methode === 'POST') {
@@ -421,6 +427,7 @@ async function admin(methode, p, corps, db, moi) {
     const k = await db.prepare('SELECT * FROM creches WHERE id = ?').bind(p[1]).first() ?? introuvable();
     if (p[2] === 'stock') return stock(methode, p.slice(3), corps, db, k.id, moi, true);
     if (p[2] === 'hygiene') return hygiene(methode, p.slice(3), corps, db, k.id, moi, true);
+    if (RUBRIQUES.includes(p[2])) return qualite(p[2], methode, p.slice(3), corps, db, k.id, moi, 'admin', VUES);
     if (p[2] === 'membres') return membres(methode, p.slice(3), corps, db, k.id, ['equipe', 'direction']);
     const sous = `${methode} ${p[2] ?? ''}`;
     if (sous === 'GET ') {

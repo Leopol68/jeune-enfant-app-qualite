@@ -4,6 +4,7 @@ import * as equipe from './equipe.js';
 import { savoir } from './savoir.js';
 import { ecranStock } from './stock.js';
 import { ecranHygiene } from './hygiene.js';
+import { ecranAvis } from './familles.js';
 
 const appli = document.getElementById('appli');
 const CASTOR = { espece: 'castor', nom: 'Castor', couleur: '#9a5b34', accessoire: 'foulard', teinte: '#ec7f37' };
@@ -22,6 +23,7 @@ async function ouvrir() {
   const moi = etat.moi?.compte, [r] = route(), ici = ++tour;
   nettoyer(); document.querySelectorAll('dialog').forEach((d) => d.close()); scrollTo(0, 0);
   try {
+    if (r === 'avis') return await ecranAvis(appli, route()[1]); // un parent, sans compte
     if (!moi) return etat.moi?.vierge && r === 'installer' ? installer() : r === 'admin' ? connexionAdmin() : entree();
     if (moi.role === 'admin') {
       const { ouvrirAdmin } = await import('../admin/admin.js');
@@ -149,7 +151,8 @@ async function ouvrirEquipe(r, ici) {
   if (r === 'seance') return equipe.seance(appli, route()[1]);
   if (r === 'autoeval') return equipe.autoeval(appli, route()[1]);
   if (r === 'quiz' && route()[1]) return equipe.quiz(appli, route()[1]);
-  const menu = [['accueil', 'maison', 'Accueil'], ['stocks', 'stock', 'Stocks'], ['hygiene', 'propre', 'Nettoyage'], ['savoir', 'fiche', 'Savoir-faire'], ...(compte.role === 'direction' ? [['equipe', 'equipe', 'Équipe']] : [])];
+  const menu = [['accueil', 'maison', 'Accueil'], ['stocks', 'stock', 'Stocks'], ['hygiene', 'propre', 'Nettoyage'], ['savoir', 'fiche', 'Savoir-faire'], compte.role === 'direction' ? ['qualite', 'drapeau', 'Qualité'] : ['actions', 'drapeau', 'Actions']];
+  if (r === 'equipe') return aller('qualite.equipe', { remplacer: true });
   const actif = r === 'quiz' ? 'savoir' : menu.some(([x]) => x === r) ? r : 'accueil';
   afficher(appli, html`<div class="cadre"><nav class="menu" aria-label="Menu"><a class="marque" href="#accueil">${vignette(m)}<span>${creche.nom}</span></a>
       ${menu.map(([x, i, t]) => html`<a class="onglet" href="#${x}" ${x === actif ? html`aria-current="page"` : ''}>${ico(i)}<span>${t}</span></a>`)}
@@ -159,8 +162,9 @@ async function ouvrirEquipe(r, ici) {
   if (actif === 'accueil') await equipe.accueil(page, sortir);
   else if (actif === 'stocks') await ecranStock(page, { base: 'equipe', creche: etat.moi.creche.nom, gere, lecture: true, mascotte: m });
   else if (actif === 'hygiene') await ecranHygiene(page, { base: 'equipe', creche: etat.moi.creche.nom, gere, mascotte: m, signer: true });
-  else if (actif === 'savoir') await savoir(page, r === 'quiz' ? 'quiz' : route()[1]);
-  else await equipe.direction(page, route()[1]);
+  else if (actif === 'savoir') await savoir(page, r === 'quiz' ? 'quiz' : route()[1], route()[2]);
+  else if (actif === 'actions') await equipe.mesActions(page);
+  else await equipe.qualite(page, route()[1]);
 }
 
 export async function sortir() {

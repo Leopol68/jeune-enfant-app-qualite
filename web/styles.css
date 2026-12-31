@@ -120,3 +120,5 @@ em { font-style: normal; }
 .inactif { opacity: .5; }
 .ajouts .ajout { width: 100%; }
 @media (max-width: 700px) { .filtres { grid-template-columns: 1fr 1fr; } .barre { padding: 10px; gap: 8px; } .barre button, .barre select { min-height: 44px; padding: 8px 12px; } .choix { flex-wrap: wrap; gap: 6px 12px; } .choix > span { flex: 1 1 70%; } .choix .etiquette, .choix > button { margin-left: 38px; } .choix > button { padding-left: 0; } }
+
+.suite-audit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; } .suite-audit > div { flex: 1 1 280px; }

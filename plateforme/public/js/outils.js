@@ -18,6 +18,7 @@ const TRACES = {
   sortir: '<path d="M14 4H5v16h9M10 12h10M16.500 8.500 20 12l-3.500 3.500"/>', cle: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2.500 2.500"/>',
   dossier: '<path d="M4 6h6l2 2.500h8V19H4z"/>', audit: '<path d="M6 4h12v16H6zM9 8.500h6M9 12h6M9 15.500h3.500"/>', alerte: '<path d="M12 4.500 21 19.500H3zM12 10v4.500M12 17v.01"/>',
   frigo: '<path d="M7 3.500h10v17H7zM7 10h10M9.500 6v2M9.500 12.500v3"/>', reglage: '<circle cx="12" cy="12" r="3"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3M6.300 6.300l2.200 2.200M15.500 15.500l2.200 2.200M17.700 6.300l-2.200 2.200M8.500 15.500l-2.200 2.200"/>',
+  drapeau: '<path d="M6 21V4M6 5h12l-2.500 4L18 13H6"/>', calendrier: '<path d="M5 6h14v13H5zM5 10h14M9 4v4M15 4v4"/>', famille: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="12" r="2.200"/><path d="M2.500 19c.3-3.500 2.300-5.500 5.500-5.500 2.500 0 4.200 1.200 5 3.300M13 19.500c.2-2.300 1.600-3.700 4-3.700s3.800 1.400 4 3.700"/>',
   imprimer: '<path d="M7 9V4h10v5M7 16H4V9h16v7h-3M7 13.500h10V20H7z"/>', chercher: '<circle cx="11" cy="11" r="6"/><path d="m15.500 15.500 4.500 4.500"/>',
 };
 export const ico = (n) => new Sur(`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${TRACES[n]}</svg>`);
@@ -115,7 +116,7 @@ export const confirmer = (titre, texte, oui) => new Promise((ok) => {
 
 // ---------- Dates et formats ----------
 const d0 = (j) => new Date(j + 'T12:00:00');
-export const dateFr = (j, o = { day: 'numeric', month: 'long' }) => d0(j).toLocaleDateString('fr-FR', o);
+export const dateFr = (j, o = { day: 'numeric', month: 'long' }) => d0(j).toLocaleDateString('fr-FR', o).replace(/^1 (?=\p{L})/u, '1er ');
 export const dateCourte = (j) => d0(j).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 export const heure = (iso) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
 export const jourLocal = (n = 0) => { const d = new Date(); d.setDate(d.getDate() + n); return new Intl.DateTimeFormat('fr-CA').format(d); };

@@ -85,7 +85,7 @@ ok((await page.textContent('.note.grande')).startsWith('2,2'), 'note globale, «
 await page.click('#priorites .ligne >> nth=1'); await page.waitForSelector('#c75'); ok(true, 'une priorité ramène à son critère'); await bilan();
 await page.fill('label:has-text("Gestionnaire") input', 'Ville exemple'); await page.fill('label:has-text("Adresse") input', '12 rue des Lilas'); await page.fill('label:has-text("Places") input', '40');
 await page.fill('label:has-text("Synthèse") textarea', 'L’équipe est accueillante et disponible.\n\nLes transmissions demandent un vrai espace.');
-await page.fill('label:has-text("Plan d’actions") textarea', '1. Installer un siège dans l’entrée, direction, fin janvier.\n2. Revoir les consignes de couchage, toute l’équipe, cette semaine.');
+await page.fill('label:has-text("Recommandations") textarea', '1. Installer un siège dans l’entrée, direction, fin janvier.\n2. Revoir les consignes de couchage, toute l’équipe, cette semaine.');
 await page.waitForTimeout(600);
 await photo('4-bilan', true);
 

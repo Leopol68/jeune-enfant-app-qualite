@@ -1,8 +1,9 @@
 // Espace d'Edith et des administrateurs. Ce fichier n'est servi qu'aux comptes administrateurs.
-import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, imprimer, jourLocal, mascotte3d, message, pluriel, route, sansComptes, encadree, vignette } from '../js/outils.js';
+import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, jourLocal, mascotte3d, message, pluriel, route, sansComptes, encadree, vignette } from '../js/outils.js';
 import { NIVEAUX, vueSuivi } from '../js/suivi.js';
 import { ecranPersonnes } from '../js/personnes.js';
-import { vueProtocoles } from '../js/protocoles.js';
+import { pdfProtocoles, vueProtocoles } from '../js/protocoles.js';
+import { zonePdf } from '../js/pdf.js';
 import { ecranStock } from '../js/stock.js';
 import { ecranHygiene } from '../js/hygiene.js';
 import { sortir } from '../js/app.js';
@@ -95,7 +96,7 @@ async function creche(page, id, onglet) {
     });
   }
   if (o === 'equipe') { montrer(html`<div id="personnes"></div>`, {}); return ecranPersonnes(page.querySelector('#personnes'), { base, creche: k, admin: true }); }
-  if (o === 'protocoles') return montrer(html`${vueProtocoles(await api('GET', `${base}/protocoles`))}<button class="bouton doux" data-a="imprimer">${ico('imprimer')} Imprimer ou enregistrer en PDF</button>`, { imprimer });
+  if (o === 'protocoles') { const d = await api('GET', `${base}/protocoles`); montrer(html`<div class="pdf"></div>${vueProtocoles(d)}`); return zonePdf(page.querySelector('#vue .pdf'))(pdfProtocoles(d, k.nom)); }
   if (o === 'questions') {
     const { questions: l } = await api('GET', `${base}/questions`);
     return montrer(l.length ? html`<ul class="questions">${l.map((q) => html`<li class="bloc"><p><b>${q.prenom}</b>, le ${dateFr(q.le.slice(0, 10))}</p><p class="retenir">${q.texte}</p>${q.reponse ? html`<p class="reponse">${q.reponse}</p>` : html`<form data-f="repondre" data-id="${q.id}"><label for="r${q.id}">Votre réponse</label><textarea id="r${q.id}" name="reponse" rows="3" maxlength="2000" required placeholder="Une piste, une fiche à relire, ou « on en parle à ma prochaine visite »"></textarea><button class="bouton">Répondre à ${q.prenom}</button></form>`}</li>`)}</ul>`

@@ -10,13 +10,13 @@ const charger = () => (moteur ??= (async () => {
   return window.pdfMake;
 })().catch((e) => { moteur = null; throw e; }));
 
-/** Tableau : { titre, creche, detail, colonnes: [[titre, largeur]], lignes }. Une ligne d'une seule case sert d'intertitre. */
-async function creer({ titre, creche, detail, colonnes, lignes, nom }) {
+/** Tableau : { titre, creche, detail, avant, colonnes: [[titre, largeur]], lignes }. Une ligne d'une seule case sert d'intertitre. Une case est un texte ou un bloc pdfmake. */
+async function creer({ titre, creche, detail, avant = [], colonnes, lignes, nom }) {
   const pdf = await charger(), n = colonnes.length, le = new Date().toLocaleDateString('fr-FR');
-  const corps = lignes.map((l) => (l.length === 1 ? [{ text: l[0], colSpan: n, bold: true, color: '#1e4f44', fillColor: '#e6f0e4' }, ...Array(n - 1).fill('')] : l.map(String)));
+  const corps = lignes.map((l) => (l.length === 1 ? [{ text: l[0], colSpan: n, bold: true, color: '#1e4f44', fillColor: '#e6f0e4' }, ...Array(n - 1).fill('')] : l.map((c) => (typeof c === 'object' ? c : String(c)))));
   const blob = await new Promise((ok) => pdf.createPdf({
     pageSize: 'A4', pageMargins: [34, 34, 34, 40], info: { title: `${titre}, ${creche}` }, defaultStyle: { fontSize: 8.5, color: '#1d2f2a' },
-    content: [{ text: titre, fontSize: 15, bold: true, color: '#1e4f44' }, { text: `${creche}. ${detail}`, color: '#4d635b', margin: [0, 2, 0, 10] },
+    content: [{ text: titre, fontSize: 15, bold: true, color: '#1e4f44' }, { text: `${creche}. ${detail}`, color: '#4d635b', margin: [0, 2, 0, 10] }, ...avant,
       { table: { headerRows: 1, dontBreakRows: true, keepWithHeaderRows: 1, widths: colonnes.map((c) => c[1]), body: [colonnes.map((c) => ({ text: c[0], bold: true, color: '#4d635b' })), ...corps] },
         layout: { hLineWidth: (i) => (i ? 0.5 : 0), vLineWidth: () => 0, hLineColor: () => '#c9dac9', paddingTop: () => 2.5, paddingBottom: () => 2.5, paddingLeft: () => 3, paddingRight: () => 3 } }],
     footer: (p, total) => ({ columns: [`Document créé le ${le}`, { text: `Page ${p} sur ${total}`, alignment: 'right' }], margin: [34, 14, 34, 0], fontSize: 7.5, color: '#4d635b' }),

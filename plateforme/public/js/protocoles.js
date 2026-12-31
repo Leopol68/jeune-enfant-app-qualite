@@ -24,8 +24,22 @@ export async function ecranProtocoles(zone, quiz) {
 /** Totaux d'équipe, pour la direction et l'administration. */
 export function vueProtocoles({ membres, seuil, groupes }) {
   const tous = groupes.flatMap((g) => g.protocoles), aVoir = tous.filter((p) => p.totaux?.non_connu).sort((a, b) => b.totaux.non_connu / b.reponses - a.totaux.non_connu / a.reponses);
-  return html`<section class="bloc etat-protocoles"><div class="entete"><h2>Protocoles</h2><p>${pluriel(membres, 'personne')} dans l’équipe<span class="papier">, au ${dateFr(jourLocal(), { day: 'numeric', month: 'long', year: 'numeric' })}</span></p></div>
+  return html`<section class="bloc"><div class="entete"><h2>Protocoles</h2><p>${pluriel(membres, 'personne')} dans l’équipe</p></div>
     ${aVoir.length ? html`<div class="conseil"><p><b>À travailler en premier</b></p><ul>${aVoir.slice(0, 3).map((p) => html`<li>${p.titre}, inconnu de ${p.totaux.non_connu} sur ${p.reponses}</li>`)}</ul></div>` : ''}
     <p class="legende"><span><i class="carre applique"></i> Appliqué</span><span><i class="carre connu"></i> Connu</span><span><i class="carre non_connu"></i> Pas connu</span></p><p class="note">Un total s’affiche à partir de ${seuil} réponses. Personne ne voit la réponse d’une personne.</p>
     ${groupes.map((g) => html`<h3>${g.titre}</h3><ul class="totaux">${g.protocoles.map((p) => html`<li><span>${p.titre}</span>${p.totaux ? html`<div class="parts" role="img" aria-label="${p.totaux.applique} appliquent, ${p.totaux.connu} connaissent, ${p.totaux.non_connu} ne connaissent pas">${STATUTS.filter(([v]) => p.totaux[v]).map(([v]) => html`<i class="${v}" style="flex:${p.totaux[v]}">${p.totaux[v]}</i>`)}</div>` : html`<small>${p.reponses ? pluriel(p.reponses, 'réponse') : 'Pas encore de réponse'}</small>`}</li>`)}</ul>`)}</section>`;
+}
+
+/** Le même état, sur une page. */
+const COULEURS = { applique: '#2f6f62', connu: '#a9cfa6', non_connu: '#f3a071' }, LARGEUR = 180;
+export function pdfProtocoles({ membres, seuil, groupes }, creche) {
+  const barre = (t, n) => { const v = STATUTS.filter(([x]) => t[x]); return { layout: { hLineWidth: () => 0, vLineWidth: (i) => (i && i < v.length ? 1.5 : 0), vLineColor: () => '#ffffff', paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 1.5, paddingBottom: () => 1.5 },
+    table: { widths: v.map(([x]) => (LARGEUR * t[x]) / n), body: [v.map(([x]) => ({ text: String(t[x]), alignment: 'center', bold: true, fontSize: 8, fillColor: COULEURS[x], color: x === 'applique' ? '#ffffff' : '#1d2f2a' }))] } }; };
+  const aVoir = groupes.flatMap((g) => g.protocoles).filter((p) => p.totaux?.non_connu).sort((a, b) => b.totaux.non_connu / b.reponses - a.totaux.non_connu / a.reponses).slice(0, 3);
+  return { titre: 'Protocoles : ce que l’équipe connaît', creche, detail: `${pluriel(membres, 'personne')} dans l’équipe, au ${dateFr(jourLocal(), { day: 'numeric', month: 'long', year: 'numeric' })}.`, nom: `protocoles-${jourLocal()}`,
+    avant: [...(aVoir.length ? [{ text: 'À travailler en premier', bold: true }, { ul: aVoir.map((p) => `${p.titre}, inconnu de ${p.totaux.non_connu} sur ${p.reponses}`), margin: [0, 2, 0, 8] }] : []),
+      { columns: [['applique', 'Appliqué'], ['connu', 'Connu'], ['non_connu', 'Pas connu']].map(([x, t]) => ({ width: 'auto', columns: [{ width: 9, canvas: [{ type: 'rect', x: 0, y: 1, w: 8, h: 8, r: 2, color: COULEURS[x] }] }, { width: 'auto', text: t }], columnGap: 4 })), columnGap: 16 },
+      { text: `Un total s’affiche à partir de ${seuil} réponses. Personne ne voit la réponse d’une personne.`, color: '#4d635b', fontSize: 7.5, margin: [0, 4, 0, 8] }],
+    colonnes: [['Protocole', '*'], ['Réponses de l’équipe', LARGEUR + 6]],
+    lignes: groupes.flatMap((g) => [[g.titre], ...g.protocoles.map((p) => [{ text: p.titre, margin: [0, 1.5, 0, 0] }, p.totaux ? barre(p.totaux, p.reponses) : { text: p.reponses ? pluriel(p.reponses, 'réponse') : 'Pas encore de réponse', color: '#4d635b', margin: [0, 1.5, 0, 0] }])]) };
 }

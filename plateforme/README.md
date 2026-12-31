@@ -14,6 +14,14 @@ La crèche d'une équipe vient de sa session, jamais de la requête : une équip
 
 L'outil d'audit actuel (`web/`) n'est pas modifié. Il est copié dans `/audits/` au moment de l'assemblage.
 
+## Version de démonstration publique
+
+En phase de test, GitHub Pages publie la même appli sans comptes : une base dans le navigateur, trois boutons pour changer d'espace, et l'outil d'audit dans `audits/`. Les écrans de comptes sont masqués par `sansComptes()` et restent actifs dans la version hébergée. Chaque appareil garde ses propres essais. N'y mettre que des contenus d'exemple : l'adresse est publique.
+
+```bash
+npm run build && node demo/construire.mjs demo/parcours-exemple.json --site   # résultat : demo/sortie/
+```
+
 ## Dossiers
 
 - `src/` : serveur (`index.js` cookies et accès, `api.js` routes, `registres.js` stocks et nettoyage, `etiquettes.js` lecture photo)

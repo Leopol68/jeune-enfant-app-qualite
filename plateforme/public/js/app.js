@@ -1,5 +1,5 @@
 // Démarrage : qui est connecté, quel espace afficher.
-import { afficher, aller, api, ecouterRoutes, etat, html, ico, imprimer, mascotte3d, message, nettoyer, route, vignette } from './outils.js';
+import { afficher, aller, api, ecouterRoutes, etat, html, ico, imprimer, mascotte3d, message, nettoyer, route, sansComptes, vignette } from './outils.js';
 import * as equipe from './equipe.js';
 import { savoir } from './savoir.js';
 import { ecranStock } from './stock.js';
@@ -153,7 +153,7 @@ async function ouvrirEquipe(r, ici) {
   const actif = r === 'quiz' ? 'savoir' : menu.some(([x]) => x === r) ? r : 'accueil';
   afficher(appli, html`<div class="cadre"><nav class="menu" aria-label="Menu"><a class="marque" href="#accueil">${vignette(m)}<span>${creche.nom}</span></a>
       ${menu.map(([x, i, t]) => html`<a class="onglet" href="#${x}" ${x === actif ? html`aria-current="page"` : ''}>${ico(i)}<span>${t}</span></a>`)}
-      <button class="onglet sortie" data-a="sortir">${ico('sortir')}<span>${compte.prenom}, quitter</span></button></nav>
+      ${sansComptes() ? '' : html`<button class="onglet sortie" data-a="sortir">${ico('sortir')}<span>${compte.prenom}, quitter</span></button>`}</nav>
     <main id="page"><p class="chargement">Un instant…</p></main></div>`, { sortir });
   const page = appli.querySelector('#page'), gere = compte.role === 'direction';
   if (actif === 'accueil') await equipe.accueil(page, sortir);

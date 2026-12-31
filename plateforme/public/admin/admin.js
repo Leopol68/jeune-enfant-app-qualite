@@ -1,5 +1,5 @@
 // Espace d'Edith et des administrateurs. Ce fichier n'est servi qu'aux comptes administrateurs.
-import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, imprimer, jourLocal, mascotte3d, message, pluriel, route, vignette } from '../js/outils.js';
+import { afficher, aller, api, bulle, confirmer, dateFr, etat, fenetre, html, ico, imprimer, jourLocal, mascotte3d, message, pluriel, route, sansComptes, encadree, vignette } from '../js/outils.js';
 import { NIVEAUX, vueSuivi } from '../js/suivi.js';
 import { ecranPersonnes } from '../js/personnes.js';
 import { vueProtocoles } from '../js/protocoles.js';
@@ -13,11 +13,11 @@ const TEINTES = ['#ec7f37', '#2f8f78', '#f2b632', '#d8574a', '#4f7fc0', '#a86bb0
 const INITIALE = { espece: 'castor', nom: 'Gaston', couleur: '#9a5b34', accessoire: 'foulard', teinte: '#ec7f37' };
 
 export async function ouvrirAdmin(appli) {
-  const [r, id, onglet] = route(), actif = ['contenus', 'acces'].includes(r) ? r : 'creches';
+  const [r, id, onglet] = route(), actif = r === 'contenus' || (r === 'acces' && !sansComptes()) ? r : 'creches';
   afficher(appli, html`<div class="cadre admin"><nav class="menu" aria-label="Menu"><a class="marque" href="#creches"><span>Espace d’Edith</span></a>
-      ${[['creches', 'maison', 'Mes crèches'], ['contenus', 'dossier', 'Contenus'], ['acces', 'cle', 'Accès']].map(([x, i, t]) => html`<a class="onglet" href="#${x}" ${x === actif ? html`aria-current="page"` : ''}>${ico(i)}<span>${t}</span></a>`)}
-      ${window.demoApi ? html`<button class="onglet" data-a="audits">${ico('audit')}<span>Mes audits</span></button>` : html`<a class="onglet" href="/audits/">${ico('audit')}<span>Mes audits</span></a>`}
-      <button class="onglet sortie" data-a="sortir">${ico('sortir')}<span>${etat.moi.compte.prenom}, quitter</span></button></nav>
+      ${[['creches', 'maison', 'Mes crèches'], ['contenus', 'dossier', 'Contenus'], ...(sansComptes() ? [] : [['acces', 'cle', 'Accès']])].map(([x, i, t]) => html`<a class="onglet" href="#${x}" ${x === actif ? html`aria-current="page"` : ''}>${ico(i)}<span>${t}</span></a>`)}
+      ${encadree() ? html`<button class="onglet" data-a="audits">${ico('audit')}<span>Mes audits</span></button>` : html`<a class="onglet" href="${sansComptes() ? 'audits/' : '/audits/'}">${ico('audit')}<span>Mes audits</span></a>`}
+      ${sansComptes() ? '' : html`<button class="onglet sortie" data-a="sortir">${ico('sortir')}<span>${etat.moi.compte.prenom}, quitter</span></button>`}</nav>
     <main id="page"><p class="chargement">Un instant…</p></main></div>`, {
     sortir, audits: () => message('Dans la vraie appli, ce bouton ouvre votre outil d’audit actuel, avec toutes ses fonctions.') });
   const page = appli.querySelector('#page');
@@ -31,7 +31,7 @@ function aFaire(k) {
   const e = k.etat;
   if (k.terminee || !k.actif) return ['Location terminée', ''];
   if (k.questions) return [`${pluriel(k.questions, 'question')} de l’équipe`, 'questions'];
-  if (!k.membres) return ['Créer l’accès de la directrice', 'equipe'];
+  if (!k.membres && !sansComptes()) return ['Créer l’accès de la directrice', 'equipe'];
   if (!e) return ['Lancer un parcours', 'suivi'];
   if (e.observe < e.criteres && e.semaine <= 2) return [`Observation de départ : ${e.observe} sur ${e.criteres}`, 'observer'];
   if (e.semaine >= e.semaines && e.observeFin < e.criteres) return [`Observation de fin : ${e.observeFin} sur ${e.criteres}`, 'observer'];
@@ -63,7 +63,7 @@ function nouvelle(page) {
   let m = { ...INITIALE }, regle;
   afficher(page, html`<header class="titre"><a class="texte" href="#creches">${ico('retour')} Mes crèches</a><h1>Nouvelle crèche</h1></header><form data-f="creer"><div class="bloc deux"><div><label for="nom">Nom de la crèche</label><input id="nom" name="nom" required maxlength="80" placeholder="Les Ptits castors"></div><div><label for="ville">Ville (facultatif)</label><input id="ville" name="ville" maxlength="80"></div></div>
     <div class="bloc"><h2>Sa mascotte</h2><label for="mn">Prénom de la mascotte</label><input id="mn" name="mascotte" required maxlength="30" value="Gaston"><div id="zone"></div></div><button class="bouton grand">Créer la crèche</button></form>`, {
-    regle: (d) => regle(d), creer: async (f) => { const { id } = await api('POST', 'admin/creches', { nom: f.nom, ville: f.ville, mascotte: { ...m, nom: f.mascotte } }); message('Crèche créée. Ajoutez maintenant l’équipe.'); aller(`creche.${id}.equipe`); },
+    regle: (d) => regle(d), creer: async (f) => { const { id } = await api('POST', 'admin/creches', { nom: f.nom, ville: f.ville, mascotte: { ...m, nom: f.mascotte } }); if (sansComptes()) { message('Crèche créée.'); aller(`creche.${id}.suivi`); } else { message('Crèche créée. Ajoutez maintenant l’équipe.'); aller(`creche.${id}.equipe`); } },
   });
   atelier(page.querySelector('#zone'), m, (x) => { m = x; }).then((f) => { regle = f; });
 }
@@ -72,9 +72,9 @@ function nouvelle(page) {
 const ONGLETS = { suivi: 'Suivi', observer: 'Observer', protocoles: 'Protocoles', questions: 'Questions', equipe: 'Équipe', stocks: 'Stocks', hygiene: 'Nettoyage', mascotte: 'Mascotte', reglages: 'Réglages' };
 async function creche(page, id, onglet) {
   const base = `admin/creches/${id}`, d = await api('GET', base), k = d.creche, recharger = () => creche(page, id, onglet);
-  const o = ONGLETS[onglet] ? onglet : 'suivi';
+  const o = ONGLETS[onglet] && !(onglet === 'equipe' && sansComptes()) ? onglet : 'suivi';
   const tete = html`<header class="titre creche-tete">${vignette(k.mascotte)}<div><a class="texte" href="#creches">${ico('retour')} Mes crèches</a><h1>${k.nom}</h1></div></header>
-    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).map(([x, t]) => html`<a href="#creche.${id}.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav><div id="vue"></div>`;
+    <nav class="sous-menu" aria-label="Crèche">${Object.entries(ONGLETS).filter(([x]) => x !== 'equipe' || !sansComptes()).map(([x, t]) => html`<a href="#creche.${id}.${x}" ${x === o ? html`aria-current="page"` : ''}>${t}</a>`)}</nav><div id="vue"></div>`;
   const montrer = (c, a = {}) => { afficher(page, tete, a); afficher(page.querySelector('#vue'), c, a); page.querySelector('.sous-menu [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); };
 
   if (o === 'suivi') {

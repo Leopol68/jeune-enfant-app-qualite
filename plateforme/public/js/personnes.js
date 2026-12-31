@@ -1,5 +1,5 @@
 // Arrivées, départs et codes : le même écran pour la directrice (son équipe) et pour l'administration.
-import { afficher, api, confirmer, dateFr, fenetre, html, ico, imprimer, message, pluriel, vignette } from './outils.js';
+import { afficher, api, confirmer, dateFr, fenetre, html, ico, imprimer, message, pluriel, sansComptes, vignette } from './outils.js';
 
 const ROLES = { equipe: 'Équipe', direction: 'Direction' };
 
@@ -41,7 +41,7 @@ export async function ecranPersonnes(zone, { base, creche, admin, change = () =>
 }
 
 function montrerCodes(k, codes) {
-  const adresse = window.demoApi ? '' : location.host;
+  const adresse = sansComptes() ? '' : location.host;
   fenetre(codes.length > 1 ? 'Les codes à remettre' : 'Le code à remettre', html`<p>Notez ou imprimez maintenant : ces codes ne seront plus affichés. Remettez chaque carte en main propre. À la première connexion, la personne choisit un code secret qu’elle garde pour elle.</p><ul class="codes">${codes.map(([n, c]) => html`<li>${vignette(k.mascotte)}<span><b>${n}</b><strong>${c}</strong><small>${k.nom}${adresse ? `, sur ${adresse}` : ''}</small></span></li>`)}</ul>
     <div class="actions"><button class="bouton" data-a="imprimer">${ico('imprimer')} Imprimer les cartes</button><button class="bouton doux" data-a="copier">Copier</button></div>`, {
     imprimer, copier: async () => { try { await navigator.clipboard.writeText(codes.map(([n, c]) => `${n} : ${c}`).join('\n')); message('Copié.'); } catch { throw new Error('La copie est bloquée ici. Notez les codes ou imprimez-les.'); } },

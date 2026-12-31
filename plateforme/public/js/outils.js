@@ -38,18 +38,22 @@ export async function api(methode, chemin, corps) {
   return r;
 }
 export const etat = { moi: null };
+/** Démo : pas de comptes, on change d'espace avec les boutons du haut. */
+export const sansComptes = () => Boolean(window.demoApi);
+/** Démo affichée dans un cadre : ni adresse, ni impression, ni outil d'audit. */
+export const encadree = () => sansComptes() && !window.demoSite;
 
 // ---------- Navigation ----------
 let surRoute = () => {}, courante = 'accueil';
 export const route = () => courante.split('.');
 export function aller(r, { remplacer } = {}) {
-  if (window.demoApi) { courante = r; surRoute(); return; }
+  if (encadree()) { courante = r; surRoute(); return; }
   if (location.hash.slice(1) === r) { courante = r; surRoute(); } else if (remplacer) { location.replace('#' + r); } else location.hash = r;
 }
 export function ecouterRoutes(f) {
   surRoute = f;
   const lire = () => { courante = decodeURIComponent(location.hash.slice(1).replace(/^\//, '')) || 'accueil'; };
-  if (!window.demoApi) { lire(); addEventListener('hashchange', () => { lire(); f(); }); }
+  if (!encadree()) { lire(); addEventListener('hashchange', () => { lire(); f(); }); }
 }
 
 // ---------- Écrans et actions ----------
@@ -133,4 +137,4 @@ export async function mascotte3d(canvas, config, options) {
   } catch (e) { console.warn('3D indisponible', e); canvas.classList.add('absente'); return null; }
 }
 export const bulle = (m, contenu) => html`<div class="guide">${vignette(m)}<div class="bulle">${contenu}</div></div>`;
-export const imprimer = () => (window.demoApi ? message('L’impression fonctionne dans la vraie appli, pas dans la démo.') : window.print());
+export const imprimer = () => (encadree() ? message('L’impression fonctionne dans la vraie appli, pas dans la démo.') : window.print());
